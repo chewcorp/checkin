@@ -5,6 +5,7 @@ import {
   renderManualCheckinPage,
   renderRecordedPage,
 } from "./checkin-page";
+import { FEELING_HELP } from "./feeling-catalog.data";
 import {
   AnalyticsExtractError,
   runAnalyticsExtract,
@@ -250,6 +251,18 @@ export default {
 
     if (url.pathname === "/health") {
       return Response.json({ status: "ok" });
+    }
+
+    // Catalogue text stays off the check-in document. Embedding all 258
+    // entries grew that page from 22,759 bytes (5,848 gzip) to 72,380
+    // (22,920 gzip), so the first long-press fetches this instead.
+    if (url.pathname === "/feelings-help" && request.method === "GET") {
+      return Response.json(FEELING_HELP, {
+        headers: {
+          "cache-control": "public, max-age=300",
+          "x-content-type-options": "nosniff",
+        },
+      });
     }
 
     if (url.pathname === "/api/responses") {

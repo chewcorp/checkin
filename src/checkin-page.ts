@@ -100,6 +100,9 @@ const STYLE = `
     justify-content: center;
     text-align: center;
     cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
   }
   .chip[aria-pressed="true"] {
     background: color-mix(in oklab, var(--h) 26%, var(--surface));
@@ -240,6 +243,37 @@ const STYLE = `
     min-height: 44px;
   }
   .when-hint { color: var(--muted); font-size: 0.82rem; margin: 0; }
+  .feeling-help { position: fixed; inset: 0; z-index: 5; }
+  .feeling-help-scrim {
+    position: absolute;
+    inset: 0;
+    background: color-mix(in oklab, var(--ink) 28%, transparent);
+  }
+  .feeling-help-card {
+    position: relative;
+    max-width: 22rem;
+    margin: 18vh 1.1rem 0;
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 1rem;
+    padding: 1rem 1rem 0.85rem;
+  }
+  .feeling-help-word { font-size: 1.2rem; font-weight: 800; margin: 0 0 0.35rem; }
+  .feeling-help-desc { margin: 0 0 0.6rem; }
+  .feeling-help-boundary { margin: 0 0 0.75rem; color: var(--muted); font-size: 0.92rem; }
+  .feeling-help-close {
+    appearance: none;
+    font: inherit;
+    font-weight: 700;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink);
+    min-height: 44px;
+    padding: 0.4rem 0.95rem;
+    cursor: pointer;
+  }
 `;
 
 function pageShell(body: string): string {
@@ -373,6 +407,15 @@ ${declineButton}    <section class="recorded" id="recorded">
     </section>
 ${skippedSection}    <p id="status" role="status"></p>
   </main>
+  <div id="feeling-help" class="feeling-help" hidden>
+    <div class="feeling-help-scrim" id="feeling-help-dismiss"></div>
+    <div class="feeling-help-card" role="dialog" aria-modal="true" aria-labelledby="feeling-help-word">
+      <p class="feeling-help-word" id="feeling-help-word"></p>
+      <p class="feeling-help-desc" id="feeling-help-desc"></p>
+      <p class="feeling-help-boundary" id="feeling-help-boundary" hidden></p>
+      <button type="button" class="feeling-help-close" id="feeling-help-close">Close</button>
+    </div>
+  </div>
   <script>
     var WHEEL = ${jsonForScript(WHEEL)};
     var WHEEL_ERA = ${jsonForScript(WHEEL_ERA)};
@@ -382,9 +425,149 @@ ${skippedSection}    <p id="status" role="status"></p>
       var hueByDepth = ["#888888", "#888888", "#888888"];
       var confidence = null;
       var saving = false;
+      var suppressPick = false;
+      var openingRelease = false;
+      var hold = null;
+      var helpAnchor = null;
+
+      var helpPanel = document.getElementById("feeling-help");
+      var helpWord = document.getElementById("feeling-help-word");
+      var helpDesc = document.getElementById("feeling-help-desc");
+      var helpBoundary = document.getElementById("feeling-help-boundary");
+      var helpClose = document.getElementById("feeling-help-close");
+
+      var helpRequest = null;
+
+      function loadHelp() {
+        if (!helpRequest) {
+          helpRequest = fetch("/feelings-help").then(function (response) {
+            if (!response.ok) throw new Error("help");
+            return response.json();
+          });
+        }
+        return helpRequest;
+      }
+
+      function showEntry(word, entry) {
+        if (helpPanel.hidden || helpWord.textContent !== word) return;
+        if (!entry || !entry.description) {
+          helpDesc.textContent = "";
+          return;
+        }
+        helpDesc.textContent = entry.description;
+        if (entry.boundary) {
+          helpBoundary.hidden = false;
+          helpBoundary.textContent = "Boundary: " + entry.boundary;
+        }
+      }
+
+      function openHelp(word, anchor) {
+        helpAnchor = anchor;
+        helpWord.textContent = word;
+        helpDesc.textContent = "";
+        helpBoundary.hidden = true;
+        helpBoundary.textContent = "";
+        helpPanel.hidden = false;
+        openingRelease = true;
+        helpClose.focus({ preventScroll: true });
+        loadHelp().then(function (catalog) {
+          showEntry(word, catalog[word]);
+        }).catch(function () {
+          helpRequest = null;
+          if (helpPanel.hidden || helpWord.textContent !== word) return;
+          helpDesc.textContent = "Description unavailable.";
+        });
+      }
+
+      function closeHelp() {
+        if (helpPanel.hidden) return;
+        helpPanel.hidden = true;
+        helpBoundary.hidden = true;
+        helpBoundary.textContent = "";
+        if (helpAnchor) helpAnchor.focus({ preventScroll: true });
+        helpAnchor = null;
+      }
+
+      function chipButton(target) {
+        if (!(target instanceof Element)) return null;
+        var button = target.closest("button.chip");
+        return button instanceof HTMLButtonElement ? button : null;
+      }
+
+      function clearHold() {
+        if (!hold) return;
+        clearTimeout(hold.timer);
+        hold = null;
+      }
+
+      function onPointerDown(event) {
+        if (event.button !== 0) return;
+        var button = chipButton(event.target);
+        if (!button || !event.currentTarget.contains(button)) return;
+        clearHold();
+        hold = {
+          word: button.getAttribute("data-word"),
+          button: button,
+          x: event.clientX,
+          y: event.clientY,
+          timer: setTimeout(function () {
+            var armed = hold;
+            hold = null;
+            if (!armed) return;
+            suppressPick = true;
+            openHelp(armed.word, armed.button);
+          }, 500),
+        };
+      }
+
+      function onPointerMove(event) {
+        if (!hold) return;
+        var dx = event.clientX - hold.x;
+        var dy = event.clientY - hold.y;
+        if (dx * dx + dy * dy > 100) clearHold();
+      }
+
+      function onPointerUp() {
+        var suppress = suppressPick;
+        clearHold();
+        if (suppress) setTimeout(function () { suppressPick = false; }, 400);
+        if (openingRelease) setTimeout(function () { openingRelease = false; }, 0);
+      }
 
       var rowEls = [document.getElementById("row-0"), document.getElementById("row-1"), document.getElementById("row-2")];
       var chipEls = [document.getElementById("chips-0"), document.getElementById("chips-1"), document.getElementById("chips-2")];
+      for (var row = 0; row < chipEls.length; row++) {
+        chipEls[row].addEventListener("pointerdown", onPointerDown);
+        chipEls[row].addEventListener("pointermove", onPointerMove);
+        chipEls[row].addEventListener("contextmenu", function (event) {
+          var button = chipButton(event.target);
+          if (!button || !event.currentTarget.contains(button)) return;
+          event.preventDefault();
+          clearHold();
+          suppressPick = true;
+          openHelp(button.getAttribute("data-word"), button);
+          setTimeout(function () { suppressPick = false; }, 400);
+        });
+      }
+      window.addEventListener("pointerup", onPointerUp);
+      window.addEventListener("pointercancel", onPointerUp);
+      document.getElementById("feeling-help-dismiss").addEventListener("click", function () {
+        if (openingRelease) return;
+        closeHelp();
+      });
+      helpClose.addEventListener("click", function (event) {
+        event.stopPropagation();
+        closeHelp();
+      });
+      document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") closeHelp();
+        if (event.key !== "?") return;
+        var button = chipButton(event.target);
+        if (!button) return;
+        event.preventDefault();
+        openHelp(button.getAttribute("data-word"), button);
+        openingRelease = false;
+      });
       var intensityWrap = document.getElementById("intensity");
       var hint = document.getElementById("intensity-hint");
       var statusEl = document.getElementById("status");
@@ -446,6 +629,7 @@ ${skippedSection}    <p id="status" role="status"></p>
       }
 
       chipEls[0].addEventListener("click", function (event) {
+        if (suppressPick) { suppressPick = false; return; }
         var target = event.target;
         if (!(target instanceof HTMLButtonElement)) return;
         var word = target.getAttribute("data-word");
@@ -472,6 +656,7 @@ ${skippedSection}    <p id="status" role="status"></p>
       });
 
       chipEls[1].addEventListener("click", function (event) {
+        if (suppressPick) { suppressPick = false; return; }
         var target = event.target;
         if (!(target instanceof HTMLButtonElement)) return;
         var word = target.getAttribute("data-word");
@@ -494,6 +679,7 @@ ${skippedSection}    <p id="status" role="status"></p>
       });
 
       chipEls[2].addEventListener("click", function (event) {
+        if (suppressPick) { suppressPick = false; return; }
         var target = event.target;
         if (!(target instanceof HTMLButtonElement)) return;
         var word = target.getAttribute("data-word");

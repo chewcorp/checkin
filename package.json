@@ -9,6 +9,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "wheel-svg": "node --experimental-strip-types scripts/generate-wheel-svg.mjs",
+    "feeling-catalog": "node --experimental-strip-types scripts/generate-feeling-catalog.mjs",
     "ci": "npm run typecheck && npm test"
   },
   "devDependencies": {
