@@ -29,6 +29,17 @@ beforeAll(async () => {
     )`,
   ).run();
   await env.DB.prepare(
+    `CREATE TRIGGER IF NOT EXISTS checkin_response_set_first_submitted_at
+     AFTER INSERT ON checkin_response
+     FOR EACH ROW
+     WHEN NEW.first_submitted_at IS NULL
+     BEGIN
+       UPDATE checkin_response
+       SET first_submitted_at = NEW.submitted_at
+       WHERE id = NEW.id;
+     END`,
+  ).run();
+  await env.DB.prepare(
     `CREATE TABLE IF NOT EXISTS weekly_summary (
       id TEXT PRIMARY KEY,
       sent_at TEXT NOT NULL
