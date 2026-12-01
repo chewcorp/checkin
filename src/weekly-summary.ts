@@ -110,6 +110,7 @@ export function summaryWeekBounds(now: Date): {
   start: Date;
   end: Date;
   priorStart: Date;
+  sundayKey: string;
 } {
   const today = getLondonParts(now).dateKey;
   const weekday = londonWeekdayMonday0(now);
@@ -120,6 +121,7 @@ export function summaryWeekBounds(now: Date): {
     start: londonInstant(mondayKey, 0, now),
     end: londonInstant(addDateKeyDays(mondayKey, 7), 0, now),
     priorStart: londonInstant(addDateKeyDays(mondayKey, -7), 0, now),
+    sundayKey,
   };
 }
 
@@ -205,12 +207,11 @@ export async function runWeeklySummary(
   try {
     const current = await tallyRange(env.DB, week.start, week.end);
     const prior = await tallyRange(env.DB, week.priorStart, week.start);
-    const delivered = await loadDeliveredPrompts(env.DB);
-    const burden = burdenReading(
-      delivered,
-      trailingLondonWindow(now),
-      now.toISOString(),
+    const burdenWindow = trailingLondonWindow(
+      londonInstant(week.sundayKey, 12 * 60, now),
     );
+    const delivered = await loadDeliveredPrompts(env.DB, burdenWindow);
+    const burden = burdenReading(delivered, burdenWindow, now.toISOString());
     const message = `${formatWeeklySummaryMessage(current, prior)} 14-day ${formatBurden(burden)}`;
     await notifier.sendWeeklySummary(message);
     log("info", "weekly_summary_sent", {

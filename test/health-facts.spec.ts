@@ -237,6 +237,69 @@ describe("loadHealthFacts", () => {
     });
   });
 
+  it("reads the answer time by response id and skips prompts outside the fortnight", async () => {
+    await insertPrompt({
+      id: "prompt-2026-09-20-w0",
+      status: "answered",
+      sentAt: "2026-09-20T08:00:00.000Z",
+      expiresAt: "2026-09-20T20:00:00.000Z",
+      token: "token-in-window",
+    });
+    await env.DB.prepare(
+      `INSERT INTO checkin_response
+       (id, prompt_id, feeling, intensity, note, confidence, vocab_era, observed_at, submitted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        "response-prompt-2026-09-20-w0",
+        "prompt-2026-09-20-w0",
+        "calm",
+        4,
+        null,
+        null,
+        null,
+        "2026-09-20T08:00:00.000Z",
+        "2026-09-20T08:12:00.000Z",
+      )
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO checkin_response
+       (id, prompt_id, feeling, intensity, note, confidence, vocab_era, observed_at, submitted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        "not-the-response-key",
+        "prompt-2026-09-20-w0",
+        "calm",
+        4,
+        null,
+        null,
+        null,
+        "2026-09-20T08:00:00.000Z",
+        "2026-09-20T10:00:00.000Z",
+      )
+      .run();
+    await insertPrompt({
+      id: "prompt-2026-08-01-w0",
+      status: "answered",
+      sentAt: "2026-08-01T08:00:00.000Z",
+      expiresAt: "2026-08-01T20:00:00.000Z",
+      token: "token-old",
+    });
+
+    const loaded = await loadHealthFacts({ DB: env.DB }, NOW);
+    expect(loaded.delivered).toEqual([
+      {
+        dateKey: "2026-09-20",
+        status: "answered",
+        expiresAt: "2026-09-20T20:00:00.000Z",
+        windowIndex: 0,
+        sentAt: "2026-09-20T08:00:00.000Z",
+        answeredAt: "2026-09-20T08:12:00.000Z",
+      },
+    ]);
+  });
+
   it("keeps the last refresh when the newest manifest is beyond the probe window", async () => {
     const bucket = new MemoryR2Bucket();
     const oldSlot = buildExportSlot(new Date("2026-09-18T00:00:00.000Z"), 3, 0);

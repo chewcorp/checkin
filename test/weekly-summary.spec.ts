@@ -273,6 +273,29 @@ describe("runWeeklySummary", () => {
     });
   });
 
+  it("keeps the Sunday fortnight when the summary retries on Monday", async () => {
+    await seedPrompt("prompt-2026-05-25-w0", "2026-05-25T08:00:00.000Z", {
+      feeling: "calm",
+      intensity: 6,
+      submittedAt: "2026-05-25T08:10:00.000Z",
+      token: "token-may25",
+    });
+    await seedPrompt("prompt-2026-06-08-w1", "2026-06-08T06:00:00.000Z", {
+      feeling: "calm",
+      intensity: 6,
+      submittedAt: "2026-06-08T06:05:00.000Z",
+      token: "token-jun08",
+    });
+
+    const notifier = new RecordingNotifier();
+    const result = await runWeeklySummary(env, notifier, MONDAY_RETRY);
+
+    expect(result).toMatchObject({ skipped: false });
+    expect(notifier.summaries[0]).toContain(
+      "14-day w0 1/1 · 100% · w1 absent · w2 absent. Median 10 min · w0 10 min · w1 absent · w2 absent.",
+    );
+  });
+
   it("does not send twice for the same week", async () => {
     await seedPrompt("w23-a", "2026-06-01T09:00:00.000Z", { intensity: 6 });
     await seedPrompt("w23-b", "2026-06-02T09:00:00.000Z", { intensity: 6 });

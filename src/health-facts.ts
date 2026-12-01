@@ -5,11 +5,14 @@ import {
   ExtractFacts,
   FRESHNESS_LOOKBACK_DAYS,
   HealthFacts,
+  LondonDateWindow,
   ManifestHead,
+  addCivilDays,
   parsePromptDateKey,
   parsePromptWindow,
   recentExportSlots,
   slotFromManifestKey,
+  trailingLondonWindow,
 } from "./health-strip";
 import { log } from "./logger";
 
@@ -32,17 +35,22 @@ function isDeliveredStatus(status: string): status is DeliveredStatus {
   return DELIVERED.has(status);
 }
 
-export async function loadDeliveredPrompts(db: D1Database): Promise<DeliveredPrompt[]> {
+export async function loadDeliveredPrompts(
+  db: D1Database,
+  window: LondonDateWindow,
+): Promise<DeliveredPrompt[]> {
+  // Prompted answers are stored as response-<prompt id>, the primary key.
   const result = await db
     .prepare(
       `SELECT id, status, sent_at, expires_at,
               (SELECT submitted_at FROM checkin_response
-               WHERE prompt_id = checkin_prompt.id
-               LIMIT 1) AS answered_at
+               WHERE id = 'response-' || checkin_prompt.id) AS answered_at
        FROM checkin_prompt
-       WHERE status IN ('sent', 'answered', 'declined', 'expired')
+       WHERE id >= ? AND id < ?
+         AND status IN ('sent', 'answered', 'declined', 'expired')
          AND sent_at IS NOT NULL`,
     )
+    .bind(`prompt-${window.start}`, `prompt-${addCivilDays(window.end, 1)}`)
     .all<PromptScanRow>();
   const delivered: DeliveredPrompt[] = [];
   for (const row of result.results ?? []) {
@@ -297,8 +305,9 @@ export async function loadHealthFacts(
   options?: { walk?: boolean },
 ): Promise<HealthFacts> {
   const walk = options?.walk !== false;
+  const window = trailingLondonWindow(now);
   const [delivered, extract] = await Promise.all([
-    loadDeliveredPrompts(env.DB),
+    loadDeliveredPrompts(env.DB, window),
     loadExtract(env.EXTRACT_BUCKET, now, walk),
   ]);
   return {

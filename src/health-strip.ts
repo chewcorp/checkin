@@ -418,6 +418,7 @@ function windowKey(index: WindowIndex): "w0" | "w1" | "w2" {
 }
 
 function minutesBetween(sentAt: string | null, answeredAt: string | null): number | null {
+  // shortcut: a changed answer overwrites submitted_at, so this follows the edit; store a first-answer time if edits must not move the median.
   if (sentAt === null || answeredAt === null) {
     return null;
   }
