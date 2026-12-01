@@ -74,6 +74,10 @@ describe("feeling catalogue at pick time (CCP-429)", () => {
     expect(html).toMatch(/setTimeout\(function \(\) \{\s*var armed = hold;[\s\S]*?\}, 500\)/);
     expect(html).toContain("if (suppressPick) { suppressPick = false; return; }");
     expect(html).toContain("if (openingRelease) return;");
+    expect(html).toContain("formMain.inert = true;");
+    expect(html).toContain("formMain.inert = false;");
+    expect(html).toContain("max-height: calc(100% - 18vh - 1rem);");
+    expect(html).toContain("overflow-y: auto;");
     expect(html).toContain("helpBoundary.hidden = true;");
     expect(html).toContain('helpBoundary.textContent = "";');
     expect(html).toContain('helpBoundary.textContent = "Boundary: " + entry.boundary;');

@@ -253,6 +253,8 @@ const STYLE = `
     position: relative;
     max-width: 22rem;
     margin: 18vh 1.1rem 0;
+    max-height: calc(100% - 18vh - 1rem);
+    overflow-y: auto;
     background: var(--surface);
     color: var(--ink);
     border: 1px solid var(--line);
@@ -435,6 +437,7 @@ ${skippedSection}    <p id="status" role="status"></p>
       var helpDesc = document.getElementById("feeling-help-desc");
       var helpBoundary = document.getElementById("feeling-help-boundary");
       var helpClose = document.getElementById("feeling-help-close");
+      var formMain = document.querySelector("main");
 
       var helpRequest = null;
 
@@ -468,6 +471,7 @@ ${skippedSection}    <p id="status" role="status"></p>
         helpBoundary.hidden = true;
         helpBoundary.textContent = "";
         helpPanel.hidden = false;
+        formMain.inert = true;
         openingRelease = true;
         helpClose.focus({ preventScroll: true });
         loadHelp().then(function (catalog) {
@@ -484,6 +488,7 @@ ${skippedSection}    <p id="status" role="status"></p>
         helpPanel.hidden = true;
         helpBoundary.hidden = true;
         helpBoundary.textContent = "";
+        formMain.inert = false;
         if (helpAnchor) helpAnchor.focus({ preventScroll: true });
         helpAnchor = null;
       }
