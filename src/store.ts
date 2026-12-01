@@ -149,8 +149,7 @@ export async function upsertResponse(
          note = excluded.note,
          confidence = excluded.confidence,
          vocab_era = excluded.vocab_era,
-         observed_at = excluded.observed_at,
-         submitted_at = excluded.submitted_at`,
+         observed_at = excluded.observed_at`,
     )
     .bind(
       row.id,
@@ -231,13 +230,11 @@ export async function listResponses(
  * created_at from the same `now` the watermark comes from, so prompts it creates
  * during this run sit exactly on the boundary and are included.
  *
- * `checkin_response` is deliberately NOT bounded. Its only candidate column,
- * submitted_at, is mutable: re-answering upserts the row and moves submitted_at
- * forward, so a bound on it drops responses that existed long before the
- * watermark and makes them look deleted for that slot — worse than the
- * over-inclusion it would prevent, and invisible to every count check, since
- * the COUNT carries the same predicate. observed_at is no better: it derives
- * from prompt.sent_at and would admit responses that did not exist yet.
+ * `checkin_response` is deliberately NOT bounded. submitted_at is the first
+ * write; an edit leaves it. A bound on it would still drop a response created
+ * during this run, after the watermark was captured. observed_at is no better:
+ * it derives from prompt.sent_at and would admit responses that did not exist
+ * yet.
  * Bounding responses correctly needs an immutable creation or commit column
  * (issue #62). Until then a response written mid-run lands in this slot while
  * falling outside the manifest's timestamp.
