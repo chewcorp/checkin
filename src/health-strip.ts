@@ -430,17 +430,18 @@ function minutesBetween(sentAt: string | null, answeredAt: string | null): numbe
   return (answered - sent) / 60_000;
 }
 
-/** Middle value, or the mean of the two middle values. Empty input is absent. */
+/** Middle value, or the mean of the two middle values, to a tenth of a minute. Empty input is absent. */
 export function medianMinutes(minutes: readonly number[]): number | null {
   if (minutes.length === 0) {
     return null;
   }
   const sorted = [...minutes].sort((left, right) => left - right);
   const mid = Math.floor(sorted.length / 2);
-  if (sorted.length % 2 === 1) {
-    return sorted[mid];
-  }
-  return (sorted[mid - 1] + sorted[mid]) / 2;
+  const median =
+    sorted.length % 2 === 1
+      ? sorted[mid]
+      : (sorted[mid - 1] + sorted[mid]) / 2;
+  return Math.round(median * 10) / 10;
 }
 
 function rateFor(answered: number, closed: number): WindowAnswerRate {

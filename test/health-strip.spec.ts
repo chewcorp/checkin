@@ -261,6 +261,28 @@ describe("burden signals", () => {
     expect(medianMinutes([])).toBeNull();
     expect(medianMinutes([20, 10, 30])).toBe(20);
     expect(medianMinutes([11, 10])).toBe(10.5);
+    expect(medianMinutes([12 + 22 / 60])).toBe(12.4);
+  });
+
+  it("shows an off-minute answer as a tenth of a minute", () => {
+    const strip = assessHealth(
+      facts({
+        delivered: [
+          deliveredPrompt(
+            "2026-09-20",
+            "answered",
+            "2026-09-20T18:00:00.000Z",
+            0,
+            "2026-09-20T08:00:00.000Z",
+            "2026-09-20T08:12:22.000Z",
+          ),
+        ],
+      }),
+    );
+    expect(strip.burden.medianMinutes.overall).toBe(12.4);
+    const html = renderHealthStrip(strip);
+    expect(html).toContain("Median 12.4 min");
+    expect(html).not.toContain("12.3666");
   });
 
   it("rates each window over closed prompts and keeps an empty window absent", () => {
