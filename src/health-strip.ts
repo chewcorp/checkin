@@ -24,7 +24,7 @@ export type DeliveredPrompt = {
   readonly expiresAt: string | null;
   readonly windowIndex: WindowIndex | null;
   readonly sentAt: string | null;
-  /** `checkin_response.submitted_at` for an answered prompt. */
+  /** First `submitted_at` for an answered prompt. An edit does not move it. */
   readonly answeredAt: string | null;
 };
 

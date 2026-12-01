@@ -343,9 +343,9 @@ export async function executeAnalyticsExtract(
   // The prompt read is bounded by this watermark, which is also what the
   // manifest reports as extraction_timestamp, so prompts are a defined set
   // rather than "whatever was there when the query happened". Responses are
-  // deliberately unbounded — see listAllResponsesForExport. A bound on
-  // submitted_at drops a row written during the run, and issue #62 is the
-  // column that would fix it.
+  // deliberately unbounded — see listAllResponsesForExport for why bounding on
+  // the mutable submitted_at is worse than not bounding at all, and issue #62
+  // for the column that would fix it.
   const extractionTimestamp = now.toISOString();
 
   const prompts = await listAllPromptsForExport(env.DB, extractionTimestamp);

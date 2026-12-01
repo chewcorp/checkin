@@ -156,7 +156,7 @@ describe("recordResponse — note and confidence", () => {
     });
 
     const row = await env.DB.prepare(
-      "SELECT feeling, note, confidence, submitted_at FROM checkin_response WHERE id = ?",
+      "SELECT feeling, note, confidence, submitted_at, first_submitted_at FROM checkin_response WHERE id = ?",
     )
       .bind("response-prompt-resubmit")
       .first<{
@@ -164,11 +164,17 @@ describe("recordResponse — note and confidence", () => {
         note: string | null;
         confidence: string | null;
         submitted_at: string;
+        first_submitted_at: string;
       }>();
     expect(row?.feeling).toBe("calm");
     expect(row?.note).toBe("changed my mind");
     expect(row?.confidence).toBe("strong");
-    expect(row?.submitted_at).toBe("2026-08-15T09:10:00.000Z");
+    expect(row?.submitted_at).toBe("2026-08-15T10:12:00.000Z");
+    expect(row?.first_submitted_at).toBe("2026-08-15T09:10:00.000Z");
+    const recency = await env.DB.prepare(
+      "SELECT MAX(submitted_at) AS latest_submitted_at FROM checkin_response",
+    ).first<{ latest_submitted_at: string }>();
+    expect(recency?.latest_submitted_at).toBe("2026-08-15T10:12:00.000Z");
   });
 });
 

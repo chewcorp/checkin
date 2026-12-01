@@ -43,7 +43,7 @@ export async function loadDeliveredPrompts(
   const result = await db
     .prepare(
       `SELECT id, status, sent_at, expires_at,
-              (SELECT submitted_at FROM checkin_response
+              (SELECT COALESCE(first_submitted_at, submitted_at) FROM checkin_response
                WHERE id = 'response-' || checkin_prompt.id) AS answered_at
        FROM checkin_prompt
        WHERE id >= ? AND id < ?

@@ -247,8 +247,8 @@ describe("loadHealthFacts", () => {
     });
     await env.DB.prepare(
       `INSERT INTO checkin_response
-       (id, prompt_id, feeling, intensity, note, confidence, vocab_era, observed_at, submitted_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, prompt_id, feeling, intensity, note, confidence, vocab_era, observed_at, submitted_at, first_submitted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         "response-prompt-2026-09-20-w0",
@@ -259,6 +259,7 @@ describe("loadHealthFacts", () => {
         null,
         null,
         "2026-09-20T08:00:00.000Z",
+        "2026-09-20T10:00:00.000Z",
         "2026-09-20T08:12:00.000Z",
       )
       .run();
