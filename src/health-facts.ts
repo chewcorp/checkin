@@ -7,6 +7,7 @@ import {
   HealthFacts,
   ManifestHead,
   parsePromptDateKey,
+  parsePromptWindow,
   recentExportSlots,
   slotFromManifestKey,
 } from "./health-strip";
@@ -24,16 +25,20 @@ interface PromptScanRow {
   status: string;
   sent_at: string | null;
   expires_at: string | null;
+  answered_at: string | null;
 }
 
 function isDeliveredStatus(status: string): status is DeliveredStatus {
   return DELIVERED.has(status);
 }
 
-async function loadDelivered(db: D1Database): Promise<DeliveredPrompt[]> {
+export async function loadDeliveredPrompts(db: D1Database): Promise<DeliveredPrompt[]> {
   const result = await db
     .prepare(
-      `SELECT id, status, sent_at, expires_at
+      `SELECT id, status, sent_at, expires_at,
+              (SELECT submitted_at FROM checkin_response
+               WHERE prompt_id = checkin_prompt.id
+               LIMIT 1) AS answered_at
        FROM checkin_prompt
        WHERE status IN ('sent', 'answered', 'declined', 'expired')
          AND sent_at IS NOT NULL`,
@@ -53,6 +58,9 @@ async function loadDelivered(db: D1Database): Promise<DeliveredPrompt[]> {
       dateKey,
       status: row.status,
       expiresAt: row.expires_at,
+      windowIndex: parsePromptWindow(row.id),
+      sentAt: row.sent_at,
+      answeredAt: row.answered_at,
     });
   }
   return delivered;
@@ -290,7 +298,7 @@ export async function loadHealthFacts(
 ): Promise<HealthFacts> {
   const walk = options?.walk !== false;
   const [delivered, extract] = await Promise.all([
-    loadDelivered(env.DB),
+    loadDeliveredPrompts(env.DB),
     loadExtract(env.EXTRACT_BUCKET, now, walk),
   ]);
   return {

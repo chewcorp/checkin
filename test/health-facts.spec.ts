@@ -176,11 +176,17 @@ describe("loadHealthFacts", () => {
           dateKey: "2026-09-20",
           status: "answered",
           expiresAt: "2026-09-20T20:01:00.000Z",
+          windowIndex: 1,
+          sentAt: "2026-09-20T08:01:00.000Z",
+          answeredAt: null,
         },
         {
           dateKey: "2026-09-20",
           status: "expired",
           expiresAt: "2026-09-21T00:01:00.000Z",
+          windowIndex: 2,
+          sentAt: "2026-09-20T12:01:00.000Z",
+          answeredAt: null,
         },
       ]),
     );
@@ -216,6 +222,9 @@ describe("loadHealthFacts", () => {
         dateKey: "2026-09-20",
         status: "declined",
         expiresAt: "2026-09-20T20:01:00.000Z",
+        windowIndex: 1,
+        sentAt: "2026-09-20T08:01:00.000Z",
+        answeredAt: null,
       },
     ]);
     expect(assessHealth(loaded).answer).toEqual({

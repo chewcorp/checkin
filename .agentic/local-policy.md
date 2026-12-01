@@ -14,7 +14,7 @@ Cloudflare Worker (TypeScript) with D1 persistence.
 - `src/answer-rate-alert.ts` — standing G1 answer-rate drift alert
 - `src/record-response.ts` — single write path for prompted and manual responses
 - `src/export.ts` — bearer-token JSON export; report Basic-or-bearer auth
-- `src/health-strip.ts` — answer-rate and extract-freshness health strip
+- `src/health-strip.ts` — answer-rate, per-window burden, and extract-freshness health strip
 - `src/health-facts.ts` — D1 + R2 reads for the health strip
 - `migrations/` — D1 schema (checkin_prompt, checkin_response, weekly_summary, checkin_alert_state)
 - `test/` — Vitest worker tests

@@ -1,4 +1,10 @@
 import { WHEEL, type Valence } from "./feelings-wheel";
+import { loadDeliveredPrompts } from "./health-facts";
+import {
+  burdenReading,
+  formatBurden,
+  trailingLondonWindow,
+} from "./health-strip";
 import { getLondonParts, londonInstant } from "./london-time";
 import { log } from "./logger";
 import { Notifier } from "./notifier";
@@ -199,7 +205,13 @@ export async function runWeeklySummary(
   try {
     const current = await tallyRange(env.DB, week.start, week.end);
     const prior = await tallyRange(env.DB, week.priorStart, week.start);
-    const message = formatWeeklySummaryMessage(current, prior);
+    const delivered = await loadDeliveredPrompts(env.DB);
+    const burden = burdenReading(
+      delivered,
+      trailingLondonWindow(now),
+      now.toISOString(),
+    );
+    const message = `${formatWeeklySummaryMessage(current, prior)} 14-day ${formatBurden(burden)}`;
     await notifier.sendWeeklySummary(message);
     log("info", "weekly_summary_sent", {
       week_id: week.id,

@@ -43,7 +43,14 @@ const SUNDAY_TOO_EARLY = new Date("2026-06-07T18:59:00.000Z");
 async function seedPrompt(
   id: string,
   scheduledFor: string,
-  options: { sent?: boolean; feeling?: string; intensity?: number; declined?: boolean } = {},
+  options: {
+    sent?: boolean;
+    feeling?: string;
+    intensity?: number;
+    declined?: boolean;
+    submittedAt?: string;
+    token?: string;
+  } = {},
 ): Promise<void> {
   const sent = options.sent !== false;
   const status = !sent
@@ -58,7 +65,8 @@ async function seedPrompt(
     scheduled_for: scheduledFor,
     sent_at: sent ? scheduledFor : null,
     expires_at: sent ? "2026-06-08T12:00:00.000Z" : null,
-    response_token: id.replace(/[^a-f0-9]/g, "").padEnd(8, "a").slice(0, 8),
+    response_token:
+      options.token ?? id.replace(/[^a-f0-9]/g, "").padEnd(8, "a").slice(0, 8),
     notification_id: sent ? "n1" : null,
     status,
     created_at: scheduledFor,
@@ -74,7 +82,7 @@ async function seedPrompt(
       confidence: null,
       vocab_era: "E5",
       observed_at: scheduledFor,
-      submitted_at: scheduledFor,
+      submitted_at: options.submittedAt ?? scheduledFor,
     });
   }
 }
@@ -223,9 +231,46 @@ describe("runWeeklySummary", () => {
     expect(result).toEqual({
       skipped: false,
       weekId: "weekly-2026-06-01",
-      message: "3/4 answered · 0 declined. +2.0, up from -4.7.",
+      message:
+        "3/4 answered · 0 declined. +2.0, up from -4.7. 14-day w0 absent · w1 absent · w2 absent. Median absent · w0 absent · w1 absent · w2 absent.",
     });
-    expect(notifier.summaries).toEqual(["3/4 answered · 0 declined. +2.0, up from -4.7."]);
+    expect(notifier.summaries).toEqual([
+      "3/4 answered · 0 declined. +2.0, up from -4.7. 14-day w0 absent · w1 absent · w2 absent. Median absent · w0 absent · w1 absent · w2 absent.",
+    ]);
+  });
+
+  it("adds the 14-day per-window rate and median after the mood line", async () => {
+    await seedPrompt("prompt-2026-06-01-w0", "2026-06-01T08:00:00.000Z", {
+      feeling: "calm",
+      intensity: 6,
+      submittedAt: "2026-06-01T08:10:00.000Z",
+      token: "token-w0a",
+    });
+    await seedPrompt("prompt-2026-06-02-w0", "2026-06-02T08:00:00.000Z", {
+      feeling: "calm",
+      intensity: 6,
+      submittedAt: "2026-06-02T08:30:00.000Z",
+      token: "token-w0b",
+    });
+    await seedPrompt("prompt-2026-06-03-w0", "2026-06-03T08:00:00.000Z", {
+      feeling: "calm",
+      intensity: 6,
+      submittedAt: "2026-06-03T08:20:00.000Z",
+      token: "token-w0c",
+    });
+    await seedPrompt("prompt-2026-06-02-w1", "2026-06-02T13:00:00.000Z", {
+      token: "token-w1",
+    });
+
+    const notifier = new RecordingNotifier();
+    const result = await runWeeklySummary(env, notifier, SUNDAY_SEND);
+
+    expect(result).toEqual({
+      skipped: false,
+      weekId: "weekly-2026-06-01",
+      message:
+        "3/4 answered · 0 declined. +6.0. No prior week to compare. 14-day w0 3/3 · 100% · w1 0/1 · 0% · w2 absent. Median 20 min · w0 20 min · w1 absent · w2 absent.",
+    });
   });
 
   it("does not send twice for the same week", async () => {
