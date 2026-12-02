@@ -15,10 +15,17 @@ export const FRICTION_FLOOR_PERCENT = 50;
 
 export type DeliveredStatus = "sent" | "answered" | "declined" | "expired";
 
+/** Daily schedule slot on a prompt id (`prompt-YYYY-MM-DD-wN`). */
+export type WindowIndex = 0 | 1 | 2;
+
 export type DeliveredPrompt = {
   readonly dateKey: string;
   readonly status: DeliveredStatus;
   readonly expiresAt: string | null;
+  readonly windowIndex: WindowIndex | null;
+  readonly sentAt: string | null;
+  /** First `submitted_at` for an answered prompt. An edit does not move it. */
+  readonly answeredAt: string | null;
 };
 
 export type SlotId = {
@@ -93,15 +100,40 @@ export type ExtractReading =
 
 export type Glance = "healthy" | "attention" | "absent";
 
+export type WindowAnswerRate =
+  | { readonly kind: "absent" }
+  | {
+      readonly kind: "measured";
+      readonly answered: number;
+      readonly closed: number;
+      readonly percent: number;
+    };
+
+export type BurdenReading = {
+  readonly rates: {
+    readonly w0: WindowAnswerRate;
+    readonly w1: WindowAnswerRate;
+    readonly w2: WindowAnswerRate;
+  };
+  readonly medianMinutes: {
+    readonly w0: number | null;
+    readonly w1: number | null;
+    readonly w2: number | null;
+    readonly overall: number | null;
+  };
+};
+
 export type HealthStrip = {
   readonly window: LondonDateWindow;
   readonly observedAt: string;
   readonly answer: AnswerReading;
+  readonly burden: BurdenReading;
   readonly extract: ExtractReading;
   readonly glance: Glance;
 };
 
-const PROMPT_ID_RE = /^prompt-(\d{4}-\d{2}-\d{2})-w\d+$/;
+const PROMPT_ID_RE = /^prompt-(\d{4}-\d{2}-\d{2})-w(\d+)$/;
+const WINDOW_INDEXES: readonly WindowIndex[] = [0, 1, 2];
 const CIVIL_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const SLOT_STAMP_RE = /^\d{6}$/;
 
@@ -110,15 +142,30 @@ export function parsePromptDateKey(id: string): string | null {
   return match ? match[1] : null;
 }
 
+export function parsePromptWindow(id: string): WindowIndex | null {
+  const match = PROMPT_ID_RE.exec(id);
+  if (!match) {
+    return null;
+  }
+  const index = Number(match[2]);
+  if (index === 0 || index === 1 || index === 2) {
+    return index;
+  }
+  return null;
+}
+
 export function deliveredPrompt(
   dateKey: string,
   status: DeliveredStatus,
   expiresAt: string | null = null,
+  windowIndex: WindowIndex | null = null,
+  sentAt: string | null = null,
+  answeredAt: string | null = null,
 ): DeliveredPrompt {
   if (!CIVIL_DATE_RE.test(dateKey)) {
     throw new Error(`invalid London date key: ${dateKey}`);
   }
-  return { dateKey, status, expiresAt };
+  return { dateKey, status, expiresAt, windowIndex, sentAt, answeredAt };
 }
 
 export function manifestHead(
@@ -355,6 +402,112 @@ function extractReading(extract: ExtractFacts, observedAt: string): ExtractReadi
   };
 }
 
+function windowKey(index: WindowIndex): "w0" | "w1" | "w2" {
+  switch (index) {
+    case 0:
+      return "w0";
+    case 1:
+      return "w1";
+    case 2:
+      return "w2";
+    default: {
+      const unexpected: never = index;
+      throw new Error(`unexpected window ${String(unexpected)}`);
+    }
+  }
+}
+
+function minutesBetween(sentAt: string | null, answeredAt: string | null): number | null {
+  if (sentAt === null || answeredAt === null) {
+    return null;
+  }
+  const sent = Date.parse(sentAt);
+  const answered = Date.parse(answeredAt);
+  if (Number.isNaN(sent) || Number.isNaN(answered)) {
+    return null;
+  }
+  return (answered - sent) / 60_000;
+}
+
+/** Middle value, or the mean of the two middle values, to a tenth of a minute. Empty input is absent. */
+export function medianMinutes(minutes: readonly number[]): number | null {
+  if (minutes.length === 0) {
+    return null;
+  }
+  const sorted = [...minutes].sort((left, right) => left - right);
+  const mid = Math.floor(sorted.length / 2);
+  const median =
+    sorted.length % 2 === 1
+      ? sorted[mid]
+      : (sorted[mid - 1] + sorted[mid]) / 2;
+  return Math.round(median * 10) / 10;
+}
+
+function rateFor(answered: number, closed: number): WindowAnswerRate {
+  if (closed === 0) {
+    return { kind: "absent" };
+  }
+  return {
+    kind: "measured",
+    answered,
+    closed,
+    percent: Math.floor((answered * 100) / closed),
+  };
+}
+
+export function burdenReading(
+  delivered: readonly DeliveredPrompt[],
+  window: LondonDateWindow,
+  observedAt: string,
+): BurdenReading {
+  const answered: Record<WindowIndex, number> = { 0: 0, 1: 0, 2: 0 };
+  const closed: Record<WindowIndex, number> = { 0: 0, 1: 0, 2: 0 };
+  const durations: Record<WindowIndex, number[]> = { 0: [], 1: [], 2: [] };
+  const overall: number[] = [];
+
+  for (const prompt of delivered) {
+    if (prompt.dateKey < window.start || prompt.dateKey > window.end) {
+      continue;
+    }
+    const outcome = closedPromptOutcome(prompt.status, prompt.expiresAt, observedAt);
+    if (outcome === null) {
+      continue;
+    }
+    const index = prompt.windowIndex;
+    if (index !== null) {
+      closed[index] += 1;
+      if (outcome === "answered") {
+        answered[index] += 1;
+      }
+    }
+    if (outcome !== "answered") {
+      continue;
+    }
+    const minutes = minutesBetween(prompt.sentAt, prompt.answeredAt);
+    if (minutes === null) {
+      continue;
+    }
+    overall.push(minutes);
+    if (index !== null) {
+      durations[index].push(minutes);
+    }
+  }
+
+  return {
+    rates: {
+      w0: rateFor(answered[0], closed[0]),
+      w1: rateFor(answered[1], closed[1]),
+      w2: rateFor(answered[2], closed[2]),
+    },
+    medianMinutes: {
+      w0: medianMinutes(durations[0]),
+      w1: medianMinutes(durations[1]),
+      w2: medianMinutes(durations[2]),
+      overall: medianMinutes(overall),
+    },
+  };
+}
+
 function glanceFor(answer: AnswerReading, extract: ExtractReading): Glance {
   if (answer.kind === "absent" && extract.kind === "absent") {
     return "absent";
@@ -375,11 +528,13 @@ export function assessHealth(facts: HealthFacts): HealthStrip {
   const observed = new Date(facts.observedAt);
   const window = trailingLondonWindow(observed);
   const answer = answerReading(facts.delivered, window, facts.observedAt);
+  const burden = burdenReading(facts.delivered, window, facts.observedAt);
   const extract = extractReading(facts.extract, facts.observedAt);
   return {
     window,
     observedAt: facts.observedAt,
     answer,
+    burden,
     extract,
     glance: glanceFor(answer, extract),
   };
@@ -441,6 +596,30 @@ function freshnessCauses(freshness: Freshness): string[] {
     } more`;
   }
   return labels;
+}
+
+function formatWindowRate(rate: WindowAnswerRate): string {
+  if (rate.kind === "absent") {
+    return "absent";
+  }
+  return `${rate.answered}/${rate.closed} · ${rate.percent}%`;
+}
+
+function formatMedian(minutes: number | null): string {
+  if (minutes === null) {
+    return "absent";
+  }
+  return `${String(minutes)} min`;
+}
+
+export function formatBurden(burden: BurdenReading): string {
+  const rates = WINDOW_INDEXES.map(
+    (index) => `w${index} ${formatWindowRate(burden.rates[windowKey(index)])}`,
+  ).join(" · ");
+  const medians = WINDOW_INDEXES.map(
+    (index) => `w${index} ${formatMedian(burden.medianMinutes[windowKey(index)])}`,
+  ).join(" · ");
+  return `${rates}. Median ${formatMedian(burden.medianMinutes.overall)} · ${medians}.`;
 }
 
 function answerCell(answer: AnswerReading): string {
@@ -524,6 +703,7 @@ const STYLE = `
   }
   .figure { font-size: 1.05rem; font-weight: 700; margin: 0.25rem 0 0; }
   .detail, .window, .footnote { color: var(--muted); font-size: 0.9rem; margin: 0.25rem 0 0; }
+  .burden { grid-column: 1 / -1; }
   [data-glance="healthy"] .figure { color: var(--ok); }
   [data-glance="attention"] .figure { color: var(--bad); }
   [data-band="friction"] .figure { color: var(--warn); }
@@ -551,9 +731,10 @@ export function renderHealthStrip(strip: HealthStrip): string {
   <section class="strip" data-glance="${strip.glance}">
     ${answerCell(strip.answer)}
     ${extractCell(strip.extract)}
+    <div class="burden" data-burden><p class="eyebrow">By window</p><p class="detail">${escapeHtml(formatBurden(strip.burden))}</p></div>
   </section>
   <p class="window" data-window>${windowLine}</p>
-  <p class="footnote">Rate is answered / closed delivered prompts. Closed means answered, declined, or expired. Declines are not answers and not expiries. Failed sends are not in the denominator. An open link is not a miss yet.</p>
+  <p class="footnote">Rate is answered / closed delivered prompts. Closed means answered, declined, or expired. Declines are not answers and not expiries. Failed sends are not in the denominator. An open link is not a miss yet. A window with no closed prompts is absent. Median is minutes from send to answer.</p>
 </main>
 </body>
 </html>`;

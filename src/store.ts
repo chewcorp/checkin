@@ -141,8 +141,8 @@ export async function upsertResponse(
 ): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO checkin_response (id, prompt_id, feeling, intensity, note, confidence, vocab_era, observed_at, submitted_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO checkin_response (id, prompt_id, feeling, intensity, note, confidence, vocab_era, observed_at, submitted_at, first_submitted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          feeling = excluded.feeling,
          intensity = excluded.intensity,
@@ -161,6 +161,7 @@ export async function upsertResponse(
       row.confidence,
       row.vocab_era,
       row.observed_at,
+      row.submitted_at,
       row.submitted_at,
     )
     .run();
@@ -231,13 +232,14 @@ export async function listResponses(
  * created_at from the same `now` the watermark comes from, so prompts it creates
  * during this run sit exactly on the boundary and are included.
  *
- * `checkin_response` is deliberately NOT bounded. Its only candidate column,
- * submitted_at, is mutable: re-answering upserts the row and moves submitted_at
- * forward, so a bound on it drops responses that existed long before the
- * watermark and makes them look deleted for that slot — worse than the
- * over-inclusion it would prevent, and invisible to every count check, since
- * the COUNT carries the same predicate. observed_at is no better: it derives
- * from prompt.sent_at and would admit responses that did not exist yet.
+ * `checkin_response` is deliberately NOT bounded. submitted_at is mutable:
+ * re-answering upserts the row and moves submitted_at forward, so a bound on
+ * it drops responses that existed long before the watermark and makes them
+ * look deleted for that slot — worse than the over-inclusion it would
+ * prevent, and invisible to every count check, since the COUNT carries the
+ * same predicate. observed_at is no better: it derives from prompt.sent_at
+ * and would admit responses that did not exist yet. first_submitted_at is
+ * the unchanged first write and is not this watermark.
  * Bounding responses correctly needs an immutable creation or commit column
  * (issue #62). Until then a response written mid-run lands in this slot while
  * falling outside the manifest's timestamp.

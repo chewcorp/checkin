@@ -471,11 +471,22 @@ describe("GET /api/sli", () => {
         answer: { kind: string; answered?: number; sent?: number };
         failed: number | null;
       };
+      burden: {
+        rates: { w1: { kind: string; percent?: number } };
+        medianMinutes: { overall: number | null };
+      };
     };
     expect(body.coverage.answer.kind).toBe("measured");
     expect(body.coverage.answer.answered).toBe(1);
     expect(body.coverage.answer.sent).toBe(1);
     expect(body.coverage.failed).toBe(0);
+    expect(body.burden.rates.w1).toEqual({
+      kind: "measured",
+      answered: 1,
+      closed: 1,
+      percent: 100,
+    });
+    expect(body.burden.medianMinutes.overall).toBeNull();
 
     const report = await SELF.fetch("https://example.com/report", {
       headers: exportHeaders(),

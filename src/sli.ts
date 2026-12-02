@@ -2,6 +2,7 @@ import { parseBearerToken } from "./export";
 import { HealthFactsEnv, loadHealthFacts } from "./health-facts";
 import {
   AnswerReading,
+  BurdenReading,
   ExtractFacts,
   ExtractReading,
   HealthStrip,
@@ -35,6 +36,7 @@ export type SliExtract =
 
 export type SliBody = {
   readonly coverage: SliCoverage;
+  readonly burden: BurdenReading;
   readonly recency: string | null;
   readonly extract: SliExtract;
 };
@@ -122,14 +124,14 @@ function sliBody(
       answer: strip.answer,
       failed: failedCount === 0 ? null : (failedCount as PositiveCount),
     };
-    return { coverage, recency: latest, extract: strip.extract };
+    return { coverage, burden: strip.burden, recency: latest, extract: strip.extract };
   }
   const coverage: MeasuredCoverage = {
     window: strip.window,
     answer: strip.answer,
     failed: failedCount,
   };
-  return { coverage, recency: latest, extract: strip.extract };
+  return { coverage, burden: strip.burden, recency: latest, extract: strip.extract };
 }
 
 export async function handleSli(

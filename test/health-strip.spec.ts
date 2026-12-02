@@ -10,6 +10,7 @@ import {
   dueExportSlots,
   latestDueSlot,
   manifestHead,
+  medianMinutes,
   parsePromptDateKey,
   renderHealthStrip,
   trailingLondonWindow,
@@ -252,6 +253,118 @@ describe("assessHealth answer rate", () => {
     expect(html).toContain("1 answered · 1 declined · 1 expired");
     expect(html).toContain("Rate is answered / closed delivered prompts");
     expect(html).toContain("Declines are not answers and not expiries");
+  });
+});
+
+describe("burden signals", () => {
+  it("returns the middle minute, the mean of the two middle minutes, or absent", () => {
+    expect(medianMinutes([])).toBeNull();
+    expect(medianMinutes([20, 10, 30])).toBe(20);
+    expect(medianMinutes([11, 10])).toBe(10.5);
+    expect(medianMinutes([12 + 22 / 60])).toBe(12.4);
+  });
+
+  it("shows an off-minute answer as a tenth of a minute", () => {
+    const strip = assessHealth(
+      facts({
+        delivered: [
+          deliveredPrompt(
+            "2026-09-20",
+            "answered",
+            "2026-09-20T18:00:00.000Z",
+            0,
+            "2026-09-20T08:00:00.000Z",
+            "2026-09-20T08:12:22.000Z",
+          ),
+        ],
+      }),
+    );
+    expect(strip.burden.medianMinutes.overall).toBe(12.4);
+    const html = renderHealthStrip(strip);
+    expect(html).toContain("Median 12.4 min");
+    expect(html).not.toContain("12.3666");
+  });
+
+  it("rates each window over closed prompts and keeps an empty window absent", () => {
+    const strip = assessHealth(
+      facts({
+        delivered: [
+          deliveredPrompt(
+            "2026-09-20",
+            "sent",
+            "2026-09-29T00:00:00.000Z",
+            0,
+            "2026-09-20T08:00:00.000Z",
+            null,
+          ),
+          deliveredPrompt(
+            "2026-09-20",
+            "answered",
+            "2026-09-20T18:00:00.000Z",
+            1,
+            "2026-09-20T08:00:00.000Z",
+            "2026-09-20T08:10:00.000Z",
+          ),
+          deliveredPrompt(
+            "2026-09-21",
+            "answered",
+            "2026-09-21T18:00:00.000Z",
+            1,
+            "2026-09-21T08:00:00.000Z",
+            "2026-09-21T08:30:00.000Z",
+          ),
+          deliveredPrompt(
+            "2026-09-22",
+            "answered",
+            "2026-09-22T18:00:00.000Z",
+            1,
+            "2026-09-22T08:00:00.000Z",
+            null,
+          ),
+          deliveredPrompt(
+            "2026-09-20",
+            "expired",
+            "2026-09-20T18:00:00.000Z",
+            2,
+            "2026-09-20T17:00:00.000Z",
+            null,
+          ),
+          deliveredPrompt(
+            "2026-09-20",
+            "answered",
+            "2026-09-20T18:00:00.000Z",
+            null,
+            "2026-09-20T12:00:00.000Z",
+            "2026-09-20T12:40:00.000Z",
+          ),
+          deliveredPrompt(
+            "2026-09-01",
+            "answered",
+            "2026-09-01T18:00:00.000Z",
+            1,
+            "2026-09-01T08:00:00.000Z",
+            "2026-09-01T08:05:00.000Z",
+          ),
+        ],
+      }),
+    );
+
+    expect(strip.burden.rates).toEqual({
+      w0: { kind: "absent" },
+      w1: { kind: "measured", answered: 3, closed: 3, percent: 100 },
+      w2: { kind: "measured", answered: 0, closed: 1, percent: 0 },
+    });
+    expect(strip.burden.medianMinutes).toEqual({
+      w0: null,
+      w1: 20,
+      w2: null,
+      overall: 30,
+    });
+    const html = renderHealthStrip(strip);
+    expect(html).toContain(
+      "w0 absent · w1 3/3 · 100% · w2 0/1 · 0%. Median 30 min · w0 absent · w1 20 min · w2 absent.",
+    );
+    expect(html).not.toContain("w0 0/");
   });
 });
 

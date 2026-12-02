@@ -137,7 +137,6 @@ describe("recordResponse — note and confidence", () => {
 
   it("updates note and confidence on re-submission (Change answer)", async () => {
     await insertPrompt(env.DB, makePrompt("prompt-resubmit", "token-resubmit"));
-    const now = new Date("2026-08-15T09:10:00.000Z");
 
     await recordResponse(env.DB, {
       token: "token-resubmit",
@@ -145,7 +144,7 @@ describe("recordResponse — note and confidence", () => {
       intensity: 8,
       note: "first pass",
       confidence: "weak",
-      now,
+      now: new Date("2026-08-15T09:10:00.000Z"),
     });
     await recordResponse(env.DB, {
       token: "token-resubmit",
@@ -153,13 +152,63 @@ describe("recordResponse — note and confidence", () => {
       intensity: 4,
       note: "changed my mind",
       confidence: "strong",
-      now,
+      now: new Date("2026-08-15T10:12:00.000Z"),
     });
 
-    const row = await fetchResponseRow("response-prompt-resubmit");
+    const row = await env.DB.prepare(
+      "SELECT feeling, note, confidence, submitted_at, first_submitted_at FROM checkin_response WHERE id = ?",
+    )
+      .bind("response-prompt-resubmit")
+      .first<{
+        feeling: string;
+        note: string | null;
+        confidence: string | null;
+        submitted_at: string;
+        first_submitted_at: string;
+      }>();
     expect(row?.feeling).toBe("calm");
     expect(row?.note).toBe("changed my mind");
     expect(row?.confidence).toBe("strong");
+    expect(row?.submitted_at).toBe("2026-08-15T10:12:00.000Z");
+    expect(row?.first_submitted_at).toBe("2026-08-15T09:10:00.000Z");
+    const recency = await env.DB.prepare(
+      "SELECT MAX(submitted_at) AS latest_submitted_at FROM checkin_response",
+    ).first<{ latest_submitted_at: string }>();
+    expect(recency?.latest_submitted_at).toBe("2026-08-15T10:12:00.000Z");
+  });
+
+  it("keeps a first answer time filled for an insert that omitted the column", async () => {
+    await insertPrompt(env.DB, makePrompt("prompt-gap", "token-gap"));
+    await env.DB.prepare(
+      `INSERT INTO checkin_response
+       (id, prompt_id, feeling, intensity, observed_at, submitted_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        "response-prompt-gap",
+        "prompt-gap",
+        "calm",
+        4,
+        "2026-08-15T09:00:00.000Z",
+        "2026-08-15T09:12:00.000Z",
+      )
+      .run();
+
+    const edited = await recordResponse(env.DB, {
+      token: "token-gap",
+      feeling: "anxious",
+      intensity: 8,
+      now: new Date("2026-08-15T10:00:00.000Z"),
+    });
+
+    expect(edited.ok).toBe(true);
+    const row = await env.DB.prepare(
+      "SELECT submitted_at, first_submitted_at FROM checkin_response WHERE id = ?",
+    )
+      .bind("response-prompt-gap")
+      .first<{ submitted_at: string; first_submitted_at: string }>();
+    expect(row?.submitted_at).toBe("2026-08-15T10:00:00.000Z");
+    expect(row?.first_submitted_at).toBe("2026-08-15T09:12:00.000Z");
   });
 });
 

@@ -5,10 +5,14 @@ import {
   ExtractFacts,
   FRESHNESS_LOOKBACK_DAYS,
   HealthFacts,
+  LondonDateWindow,
   ManifestHead,
+  addCivilDays,
   parsePromptDateKey,
+  parsePromptWindow,
   recentExportSlots,
   slotFromManifestKey,
+  trailingLondonWindow,
 } from "./health-strip";
 import { log } from "./logger";
 
@@ -24,20 +28,29 @@ interface PromptScanRow {
   status: string;
   sent_at: string | null;
   expires_at: string | null;
+  answered_at: string | null;
 }
 
 function isDeliveredStatus(status: string): status is DeliveredStatus {
   return DELIVERED.has(status);
 }
 
-async function loadDelivered(db: D1Database): Promise<DeliveredPrompt[]> {
+export async function loadDeliveredPrompts(
+  db: D1Database,
+  window: LondonDateWindow,
+): Promise<DeliveredPrompt[]> {
+  // Prompted answers are stored as response-<prompt id>, the primary key.
   const result = await db
     .prepare(
-      `SELECT id, status, sent_at, expires_at
+      `SELECT id, status, sent_at, expires_at,
+              (SELECT COALESCE(first_submitted_at, submitted_at) FROM checkin_response
+               WHERE id = 'response-' || checkin_prompt.id) AS answered_at
        FROM checkin_prompt
-       WHERE status IN ('sent', 'answered', 'declined', 'expired')
+       WHERE id >= ? AND id < ?
+         AND status IN ('sent', 'answered', 'declined', 'expired')
          AND sent_at IS NOT NULL`,
     )
+    .bind(`prompt-${window.start}`, `prompt-${addCivilDays(window.end, 1)}`)
     .all<PromptScanRow>();
   const delivered: DeliveredPrompt[] = [];
   for (const row of result.results ?? []) {
@@ -53,6 +66,9 @@ async function loadDelivered(db: D1Database): Promise<DeliveredPrompt[]> {
       dateKey,
       status: row.status,
       expiresAt: row.expires_at,
+      windowIndex: parsePromptWindow(row.id),
+      sentAt: row.sent_at,
+      answeredAt: row.answered_at,
     });
   }
   return delivered;
@@ -289,8 +305,9 @@ export async function loadHealthFacts(
   options?: { walk?: boolean },
 ): Promise<HealthFacts> {
   const walk = options?.walk !== false;
+  const window = trailingLondonWindow(now);
   const [delivered, extract] = await Promise.all([
-    loadDelivered(env.DB),
+    loadDeliveredPrompts(env.DB, window),
     loadExtract(env.EXTRACT_BUCKET, now, walk),
   ]);
   return {
