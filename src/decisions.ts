@@ -151,7 +151,13 @@ const JSON_HEADERS = {
   "x-content-type-options": "nosniff",
 };
 
-const HTML_HEADERS = { ...JSON_HEADERS, "content-type": "text/html; charset=utf-8" };
+// No framing: a framed one-tap form posts with our own Origin, so the origin check alone can't stop a disguised tap.
+const HTML_HEADERS = {
+  ...JSON_HEADERS,
+  "content-type": "text/html; charset=utf-8",
+  "x-frame-options": "DENY",
+  "content-security-policy": "frame-ancestors 'none'",
+};
 
 function unauthorized(): Response {
   return new Response("Unauthorized", {

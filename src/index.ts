@@ -294,7 +294,7 @@ export default {
       } catch {
         return new Response("Not Found", { status: 404 });
       }
-      return handleDecisionsApi(request, env, id);
+      return redirectToHttpsIfNeeded(request) ?? handleDecisionsApi(request, env, id);
     }
 
     if (url.pathname === "/checkin") {

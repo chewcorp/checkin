@@ -123,6 +123,18 @@ describe("decision queue", () => {
     expect(row?.answer).toBeNull();
   });
 
+  it("redirects cleartext API calls before any Basic challenge", async () => {
+    const res = await SELF.fetch(`http://checkin.test/api/decisions/${SEED}`, { redirect: "manual" });
+    expect(res.status).toBe(308);
+    expect(res.headers.get("location")).toBe(`https://checkin.test/api/decisions/${SEED}`);
+  });
+
+  it("refuses to be framed", async () => {
+    const res = await SELF.fetch(`${BASE}/decide`, { headers: basic });
+    expect(res.headers.get("x-frame-options")).toBe("DENY");
+    expect(res.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
+  });
+
   it("yes/no decisions offer yes and no", async () => {
     await env.DB.prepare("DELETE FROM decision").run();
     await enqueue({ id: "yn", prompt: "Keep the friction note?", blocks: "friction" });
