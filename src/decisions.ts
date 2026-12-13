@@ -230,6 +230,7 @@ export function renderDecidePage(decision: Decision | null, openCount: number): 
   const body = decision
     ? `<p class="meta">${escapeHtml(decision.blocks)} · ${openCount} open · asked ${escapeHtml(decision.asked_at.slice(0, 10))}</p>
   <h1>${escapeHtml(decision.prompt)}</h1>
+  <p class="meta">${escapeHtml(decision.id)}</p>
   ${decision.context_link ? `<p><a href="${escapeHtml(decision.context_link)}">Context</a></p>` : ""}
   <form method="post">
     <input type="hidden" name="id" value="${escapeHtml(decision.id)}">

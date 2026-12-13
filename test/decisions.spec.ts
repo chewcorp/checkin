@@ -73,6 +73,8 @@ describe("decision queue", () => {
     const html = await (await SELF.fetch(`${BASE}/decide`, { headers: basic })).text();
     expect(html.match(/name="id"/g)).toHaveLength(1);
     expect(html).toContain(`value="${SEED}"`);
+    // The id names the note; generic seed prompts rely on it being visible.
+    expect(html).toContain(`<p class="meta">${SEED}</p>`);
     expect(html).toContain("2 open");
     for (const value of ["pick:file", "pick:leave", "defer", "skip", "need-context"]) {
       expect(html).toContain(`value="${value}"`);
