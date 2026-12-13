@@ -1,0 +1,30 @@
+name: Decision readback
+
+# CCP-586 done-check, run after a decision is answered on the deployed Worker.
+on:
+  workflow_dispatch:
+    inputs:
+      decision_id:
+        description: Decision id to read back (empty reads the DECISION_SEED_ID seed)
+        required: false
+
+jobs:
+  readback:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Configure production D1 binding
+        run: sed -i "s/__CLOUDFLARE_D1_DATABASE_ID__/${{ vars.CLOUDFLARE_D1_DATABASE_ID }}/g" wrangler.toml
+      - name: Read back answered decision
+        env:
+          BASE_URL: ${{ vars.BASE_URL }}
+          EXPORT_BEARER_TOKEN: ${{ secrets.EXPORT_BEARER_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DECISION_ID: ${{ inputs.decision_id || secrets.DECISION_SEED_ID }}
+        run: bash scripts/decision-readback.sh "$DECISION_ID"

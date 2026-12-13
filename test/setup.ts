@@ -57,4 +57,17 @@ beforeAll(async () => {
       window_to TEXT NOT NULL
     )`,
   ).run();
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS decision (
+      id TEXT PRIMARY KEY,
+      prompt TEXT NOT NULL,
+      asked_at TEXT NOT NULL,
+      context_link TEXT,
+      options TEXT,
+      blocks TEXT NOT NULL CHECK (blocks IN ('inbox', 'friction', 'wap', 'review')),
+      answer TEXT,
+      answered_at TEXT,
+      CHECK ((answer IS NULL) = (answered_at IS NULL))
+    )`,
+  ).run();
 });
