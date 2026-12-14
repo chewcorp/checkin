@@ -9,6 +9,7 @@ Cloudflare Worker (TypeScript) with D1 persistence.
 
 - `src/index.ts` — Worker entry (`/health`, `/c/:token`, `/checkin`, `/api/responses`, `/api/sli`, `/report`, scheduled loop)
 - `src/sli.ts` — `GET /api/sli` for bearer `SLI_BEARER_TOKEN`. An empty 7-day lookback is `manifest_missing`, not the strip's absent extract.
+- `src/decisions.ts` — decision queue: `/decide` page, `/api/decisions` routes, silence fields for `/api/sli`
 - `src/scheduler.ts` — idempotent Europe/London scheduler
 - `src/weekly-summary.ts` — weekly Pushover mood summary (Sunday 20:00 London)
 - `src/answer-rate-alert.ts` — standing G1 answer-rate drift alert
@@ -16,7 +17,7 @@ Cloudflare Worker (TypeScript) with D1 persistence.
 - `src/export.ts` — bearer-token JSON export; report Basic-or-bearer auth
 - `src/health-strip.ts` — answer-rate, per-window burden, and extract-freshness health strip
 - `src/health-facts.ts` — D1 + R2 reads for the health strip
-- `migrations/` — D1 schema (checkin_prompt, checkin_response, weekly_summary, checkin_alert_state)
+- `migrations/` — D1 schema (checkin_prompt, checkin_response, weekly_summary, checkin_alert_state, decision)
 - `test/` — Vitest worker tests
 
 ## Commands

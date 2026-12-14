@@ -4,7 +4,7 @@ import { getLondonParts, londonDateTimeLocal } from "./london-time";
 import { earliestManualObservedAt, isPromptUsable } from "./record-response";
 import { PromptRow } from "./store";
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")

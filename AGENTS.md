@@ -45,6 +45,8 @@ Deploy is automated on push to `main` — see [docs/deploy.md](docs/deploy.md) f
 - `GET /api/responses?from=&to=` — bearer-token JSON export
 - `GET /report` — HTML health strip (answer rate, per-window rate, median time-to-answer, extract freshness); Basic or bearer auth with `EXPORT_BEARER_TOKEN`
 - `GET /api/sli` — coverage, per-window burden, recency, and extract freshness; Bearer auth with `SLI_BEARER_TOKEN`. No readable manifest in the 7-day lookback is HTTP 200 with `extract` `{"kind":"error","reason":"manifest_missing"}`, not the `/report` Absent reading. A failed recent read stays `unreadable`. This route does not walk older manifests.
+- `GET/POST /decide` — decision queue (CCP-586): one open decision per screen, one tap answers it (`yes`/`no` or `pick:<option>`, plus `defer`, `skip`, `need-context`); the first answer locks. Basic or bearer auth with `EXPORT_BEARER_TOKEN`.
+- `GET/POST /api/decisions`, `GET /api/decisions/:id` — open list, enqueue, and consumer readback (`id`, `answer`, `answered_at`); bearer `EXPORT_BEARER_TOKEN`. `/api/sli` carries the queue's silence fields under `decisions`. `scripts/decision-readback.sh` (workflow "Decision readback") checks a deployed answer against D1.
 - Cron (15 min) — scheduler, Pushover notification, expiry sweep, weekly mood summary with the 14-day burden line (Sunday 20:00 Europe/London), G1 answer-rate drift alert, analytics extract to R2 at 03:00 and 15:00 UTC
 - Analytics consumer hookup — [docs/analytics-consumer.md](docs/analytics-consumer.md)
 

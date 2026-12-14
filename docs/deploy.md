@@ -59,6 +59,10 @@ Store it as GitHub secret `SLI_BEARER_TOKEN`.
 
 `EXPORT_BEARER_TOKEN` does not open `/api/sli`. `SLI_BEARER_TOKEN` does not open `/api/responses`, `/report`, or `/checkin`.
 
+### 5a. Decision queue seed (optional)
+
+Store the first decision's id as GitHub secret `DECISION_SEED_ID`. Each deploy enqueues it through `POST /api/decisions` (a no-op once it exists). The id stays out of the repo because the repo is public. The "Decision readback" workflow reads it back when run with no input.
+
 ### 6. Cloudflare API token
 
 Create an API token with at least:

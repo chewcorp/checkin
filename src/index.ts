@@ -20,6 +20,7 @@ import {
 } from "./export";
 import { loadHealthFacts } from "./health-facts";
 import { assessHealth, renderHealthStrip } from "./health-strip";
+import { handleDecidePage, handleDecisionsApi } from "./decisions";
 import { handleSli } from "./sli";
 import { log } from "./logger";
 import { runMissRunAlert } from "./miss-run-alert";
@@ -279,6 +280,21 @@ export default {
 
     if (url.pathname === "/report") {
       return handleReport(request, env);
+    }
+
+    if (url.pathname === "/decide") {
+      return redirectToHttpsIfNeeded(request) ?? handleDecidePage(request, env);
+    }
+
+    const decisionMatch = url.pathname.match(/^\/api\/decisions(?:\/([^/]+))?$/);
+    if (decisionMatch) {
+      let id: string | null = null;
+      try {
+        id = decisionMatch[1] === undefined ? null : decodeURIComponent(decisionMatch[1]);
+      } catch {
+        return new Response("Not Found", { status: 404 });
+      }
+      return redirectToHttpsIfNeeded(request) ?? handleDecisionsApi(request, env, id);
     }
 
     if (url.pathname === "/checkin") {

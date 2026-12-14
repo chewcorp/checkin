@@ -1,3 +1,4 @@
+import { DecisionSilence, decisionSilence } from "./decisions";
 import { parseBearerToken } from "./export";
 import { HealthFactsEnv, loadHealthFacts } from "./health-facts";
 import {
@@ -39,6 +40,7 @@ export type SliBody = {
   readonly burden: BurdenReading;
   readonly recency: string | null;
   readonly extract: SliExtract;
+  readonly decisions?: DecisionSilence;
 };
 
 export type SliSource = HealthFactsEnv & {
@@ -146,20 +148,24 @@ export async function handleSli(
   }
 
   const now = new Date();
-  const [facts, recency] = await Promise.all([
+  const [facts, recency, decisions] = await Promise.all([
     loadHealthFacts(
       { DB: source.DB, EXTRACT_BUCKET: source.EXTRACT_BUCKET },
       now,
       { walk: false },
     ),
     latestSubmittedAt(source.DB),
+    decisionSilence(source.DB, now),
   ]);
   const strip = assessHealth(facts);
   const failedCount = await countFailedInWindow(source.DB, strip.window);
   const document = sliBody(strip, failedCount, recency);
-  const body = recentManifestMissing(facts.extract)
-    ? { ...document, extract: { kind: "error" as const, reason: "manifest_missing" as const } }
-    : document;
+  const body = {
+    ...(recentManifestMissing(facts.extract)
+      ? { ...document, extract: { kind: "error" as const, reason: "manifest_missing" as const } }
+      : document),
+    decisions,
+  };
   return new Response(JSON.stringify(body), {
     headers: SLI_JSON_HEADERS,
   });
