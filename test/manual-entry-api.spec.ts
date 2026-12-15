@@ -84,6 +84,27 @@ describe("GET/POST /checkin", () => {
     expect(await fetchRow()).toBeNull();
   });
 
+  it("rejects a cross-site text/plain POST that carries cached Basic credentials", async () => {
+    const response = await SELF.fetch("https://example.com/checkin", {
+      method: "POST",
+      headers: {
+        ...basicHeaders(),
+        "content-type": "text/plain",
+        origin: "https://evil.example",
+      },
+      body: JSON.stringify({
+        feeling: "overwhelmed",
+        intensity: 7,
+        observed_at: isoDaysAgo(1),
+      }),
+    });
+    expect(response.status).toBe(415);
+    const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM checkin_response").first<{
+      n: number;
+    }>();
+    expect(count?.n).toBe(0);
+  });
+
   it.each(["application/json", "application/json; charset=utf-8"])(
     "records a manual response with null prompt_id and a backdated observed_at for %s",
     async (contentType) => {
