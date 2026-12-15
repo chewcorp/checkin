@@ -72,33 +72,69 @@ describe("GET/POST /checkin", () => {
     expect(response.status).toBe(200);
   });
 
-  it("records a manual response with null prompt_id and a backdated observed_at", async () => {
-    const before = Date.now();
-    const observedAt = isoDaysAgo(2);
+  it.each([null, "application/xml"])("rejects a POST with content type %s", async (contentType) => {
+    const headers = new Headers(bearerHeaders());
+    if (contentType) headers.set("content-type", contentType);
     const response = await SELF.fetch("https://example.com/checkin", {
       method: "POST",
-      headers: { ...bearerHeaders(), "content-type": "application/json" },
+      headers,
+      body: new TextEncoder().encode("<entry/>"),
+    });
+    expect(response.status).toBe(415);
+    expect(await fetchRow()).toBeNull();
+  });
+
+  it("rejects a cross-site text/plain POST that carries cached Basic credentials", async () => {
+    const response = await SELF.fetch("https://example.com/checkin", {
+      method: "POST",
+      headers: {
+        ...basicHeaders(),
+        "content-type": "text/plain",
+        origin: "https://evil.example",
+      },
       body: JSON.stringify({
         feeling: "overwhelmed",
         intensity: 7,
-        observed_at: observedAt,
-        prompt_id: "prompt-should-be-ignored",
+        observed_at: isoDaysAgo(1),
       }),
     });
-    const after = Date.now();
-
-    expect(response.status).toBe(200);
-    expect(await response.text()).toContain("Recorded");
-    const row = await fetchRow();
-    expect(row?.feeling).toBe("overwhelmed");
-    expect(row?.prompt_id).toBeNull();
-    expect(row?.id.startsWith("manual-")).toBe(true);
-    expect(row?.observed_at).toBe(new Date(observedAt).toISOString());
-    const submitted = Date.parse(row?.submitted_at ?? "");
-    expect(submitted).toBeGreaterThanOrEqual(before);
-    expect(submitted).toBeLessThanOrEqual(after);
-    expect(row?.submitted_at).not.toBe(row?.observed_at);
+    expect(response.status).toBe(415);
+    const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM checkin_response").first<{
+      n: number;
+    }>();
+    expect(count?.n).toBe(0);
   });
+
+  it.each(["application/json", "application/json; charset=utf-8"])(
+    "records a manual response with null prompt_id and a backdated observed_at for %s",
+    async (contentType) => {
+      const before = Date.now();
+      const observedAt = isoDaysAgo(2);
+      const response = await SELF.fetch("https://example.com/checkin", {
+        method: "POST",
+        headers: { ...bearerHeaders(), "content-type": contentType },
+        body: JSON.stringify({
+          feeling: "overwhelmed",
+          intensity: 7,
+          observed_at: observedAt,
+          prompt_id: "prompt-should-be-ignored",
+        }),
+      });
+      const after = Date.now();
+
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain("Recorded");
+      const row = await fetchRow();
+      expect(row?.feeling).toBe("overwhelmed");
+      expect(row?.prompt_id).toBeNull();
+      expect(row?.id.startsWith("manual-")).toBe(true);
+      expect(row?.observed_at).toBe(new Date(observedAt).toISOString());
+      const submitted = Date.parse(row?.submitted_at ?? "");
+      expect(submitted).toBeGreaterThanOrEqual(before);
+      expect(submitted).toBeLessThanOrEqual(after);
+      expect(row?.submitted_at).not.toBe(row?.observed_at);
+    },
+  );
 
   it("export readback attributes the entry to the observed day, not the submit day", async () => {
     const observedAt = isoDaysAgo(2);

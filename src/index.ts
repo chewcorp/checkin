@@ -175,6 +175,11 @@ async function handleManualCheckin(request: Request, env: Env): Promise<Response
     return new Response("Method Not Allowed", { status: 405 });
   }
 
+  const mediaType = request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
+  if (mediaType !== "application/json") {
+    return new Response("Unsupported Media Type", { status: 415 });
+  }
+
   let payload: {
     feeling?: string;
     intensity?: number;
