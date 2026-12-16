@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+source "$(dirname "$0")/curl-request.sh"
 
 if [ -z "${BASE_URL:-}" ]; then
   echo "BASE_URL is required" >&2
@@ -19,11 +20,10 @@ hdr="$(mktemp)"
 trap 'rm -f "$tmp" "$hdr"' EXIT
 
 status="$(
-  curl -sS --retry 5 --retry-delay 3 \
+  curl_request "${BASE_URL%/}/api/sli" "${SLI_BEARER_TOKEN}" "" \
+    --retry 5 --retry-delay 3 \
     -D "$hdr" \
-    -o "$tmp" -w '%{http_code}' \
-    -H "Authorization: Bearer ${SLI_BEARER_TOKEN}" \
-    "${BASE_URL%/}/api/sli"
+    -o "$tmp"
 )"
 
 echo "http_status=${status}"
@@ -101,10 +101,9 @@ if errors:
 PY
 
 export_status="$(
-  curl -sS --retry 5 --retry-delay 3 \
-    -o /dev/null -w '%{http_code}' \
-    -H "Authorization: Bearer ${EXPORT_BEARER_TOKEN}" \
-    "${BASE_URL%/}/api/sli"
+  curl_request "${BASE_URL%/}/api/sli" "${EXPORT_BEARER_TOKEN}" "" \
+    --retry 5 --retry-delay 3 \
+    -o /dev/null
 )"
 echo "export_bearer_status=${export_status}"
 if [ "$export_status" != "401" ]; then

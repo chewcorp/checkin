@@ -3,6 +3,7 @@
 # because this repo is public; without it the step is a no-op.
 # 201 = seeded, 409 = already there (answered or not); both are fine.
 set -euo pipefail
+source "$(dirname "$0")/curl-request.sh"
 
 if [ -z "${DECISION_SEED_ID:-}" ]; then
   echo "decision_seed=skipped (DECISION_SEED_ID not set)"
@@ -18,10 +19,8 @@ body="$(python3 -c 'import json, os; print(json.dumps({
   "blocks": "inbox",
 }))')"
 
-status="$(curl -sS --retry 5 --retry-delay 3 -o /dev/null -w '%{http_code}' \
-  -X POST -H "Authorization: Bearer ${EXPORT_BEARER_TOKEN}" \
-  -H "content-type: application/json" --data "$body" \
-  "${BASE_URL%/}/api/decisions")"
+status="$(curl_request "${BASE_URL%/}/api/decisions" "$EXPORT_BEARER_TOKEN" "$body" \
+  --retry 5 --retry-delay 3 -o /dev/null -X POST -H "content-type: application/json")"
 echo "decision_seed_status=${status}"
 case "$status" in
   201|409) ;;

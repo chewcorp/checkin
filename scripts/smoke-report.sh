@@ -2,6 +2,7 @@
 # Authenticated production smoke for GET /report.
 # Never prints EXPORT_BEARER_TOKEN or the raw HTML body.
 set -euo pipefail
+source "$(dirname "$0")/curl-request.sh"
 
 if [ -z "${BASE_URL:-}" ]; then
   echo "BASE_URL is required" >&2
@@ -16,10 +17,9 @@ tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
 
 status="$(
-  curl -sS --retry 5 --retry-delay 3 \
-    -o "$tmp" -w '%{http_code}' \
-    -H "Authorization: Bearer ${EXPORT_BEARER_TOKEN}" \
-    "${BASE_URL%/}/report"
+  curl_request "${BASE_URL%/}/report" "${EXPORT_BEARER_TOKEN}" "" \
+    --retry 5 --retry-delay 3 \
+    -o "$tmp"
 )"
 
 echo "http_status=${status}"
