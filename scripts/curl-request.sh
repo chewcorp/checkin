@@ -1,6 +1,7 @@
 # Sourced by the smoke and decision scripts. Keep the URL, bearer and
 # optional JSON body on curl's stdin. Only non-sensitive flags go in "$@".
 curl_request() {
+  (( $# >= 3 )) || { echo "curl_request: url, bearer and body required" >&2; return 2; }
   local url="$1" bearer="$2" body="$3" value
   shift 3
 
