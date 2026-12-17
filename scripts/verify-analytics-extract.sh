@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+source "$(dirname "$0")/curl-request.sh"
 
 # Tie-back verification for a landed analytics extract manifest (issue #14, F6).
 #
@@ -313,11 +314,12 @@ case "$ATTEMPT_CLASS" in
     check_table_attempts checkin_response "$TMP/response.jsonl" ;;
 esac
 
-d1_api() {
+cloudflare_api() {
   local path="$1"
   shift
-  curl -sS -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
-    "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database${path}" "$@"
+  # Both consumers parse JSON. Override curl_request's HTTP status suffix.
+  curl_request "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}${path}" \
+    "$CLOUDFLARE_API_TOKEN" "" -w '' "$@"
 }
 
 # Filter by name server-side rather than listing and matching locally: the list
@@ -328,7 +330,7 @@ resolve_d1_database_id() {
     echo "$D1_DATABASE_ID"
     return
   fi
-  d1_api "?name=${D1_DATABASE}" | jq -r --arg name "$D1_DATABASE" \
+  cloudflare_api "/d1/database?name=${D1_DATABASE}" | jq -r --arg name "$D1_DATABASE" \
     '.result[]? | select(.name == $name) | .uuid' | head -n 1
 }
 
@@ -341,7 +343,7 @@ resolve_d1_database_id() {
 # against a value that sorts unexpectedly.
 d1_count() {
   local database_id="$1" table="$2" column="$3"
-  d1_api "/${database_id}/query" \
+  cloudflare_api "/d1/database/${database_id}/query" \
     -X POST -H "Content-Type: application/json" \
     --data "$(jq -n \
       --arg sql "SELECT COUNT(*) AS row_count FROM ${table} WHERE ${column} <= ?" \
@@ -440,8 +442,7 @@ if [ -n "${CLOUDFLARE_API_TOKEN:-}" ] && [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]; th
     if [ -n "$STATUS_CURSOR" ]; then
       QUERY="${QUERY}&cursor=${STATUS_CURSOR}"
     fi
-    STATUS_PAGE=$(curl -sS -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
-      "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/r2/buckets/${BUCKET}/objects?${QUERY}")
+    STATUS_PAGE=$(cloudflare_api "/r2/buckets/${BUCKET}/objects?${QUERY}")
     # An API error must fail loudly: silently reporting "no markers" would
     # recreate exactly the unevaluable-evidence gap this check exists to close.
     if [ "$(printf '%s' "$STATUS_PAGE" | jq -r '.success // false')" != "true" ]; then
