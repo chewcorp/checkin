@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Enqueue the CCP-586 seed decision. The id is a plain label, not a
-# credential, so it lives here; DECISION_SEED_ID overrides it.
+# credential, so it lives in scripts/decision-seed-id; DECISION_SEED_ID
+# overrides it.
 # 201 = seeded, 409 = already there (answered or not); both are fine.
 set -euo pipefail
 source "$(dirname "$0")/curl-request.sh"
 
-export DECISION_SEED_ID="${DECISION_SEED_ID:-inbox-260902-ajay-session-6}"
+export DECISION_SEED_ID="${DECISION_SEED_ID:-$(cat "$(dirname "$0")/decision-seed-id")}"
 : "${BASE_URL:?BASE_URL is required}"
 : "${EXPORT_BEARER_TOKEN:?EXPORT_BEARER_TOKEN is required}"
 

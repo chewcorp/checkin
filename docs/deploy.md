@@ -61,7 +61,7 @@ Store it as GitHub secret `SLI_BEARER_TOKEN`.
 
 ### 5a. Decision queue seed
 
-Nothing to set. Each deploy enqueues the first decision, whose id is committed in `scripts/seed-decision.sh`, through `POST /api/decisions` (a no-op once it exists). The id is a label, not a credential. The "Decision readback" workflow reads it back when run with no input.
+Nothing to set. Each deploy enqueues the first decision, whose id is committed in `scripts/decision-seed-id`, through `POST /api/decisions` (a no-op once it exists). The id is a label, not a credential. The "Decision readback" workflow reads it back when run with no input.
 
 ### 6. Cloudflare API token
 
