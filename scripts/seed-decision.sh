@@ -7,6 +7,7 @@ set -euo pipefail
 source "$(dirname "$0")/curl-request.sh"
 
 export DECISION_SEED_ID="${DECISION_SEED_ID:-$(cat "$(dirname "$0")/decision-seed-id")}"
+: "${DECISION_SEED_ID:?scripts/decision-seed-id is missing or empty}"
 : "${BASE_URL:?BASE_URL is required}"
 : "${EXPORT_BEARER_TOKEN:?EXPORT_BEARER_TOKEN is required}"
 
