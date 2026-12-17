@@ -3,6 +3,7 @@
 # matches its D1 row, and the same read without credentials gets 401.
 # Needs BASE_URL, EXPORT_BEARER_TOKEN, and wrangler auth for the remote D1.
 set -euo pipefail
+source "$(dirname "$0")/curl-request.sh"
 
 id="${1:?decision id is required}"
 : "${BASE_URL:?BASE_URL is required}"
@@ -13,11 +14,11 @@ api="$(mktemp)"
 d1="$(mktemp)"
 trap 'rm -f "$api" "$d1"' EXIT
 
-anon_status="$(curl -sS -o /dev/null -w '%{http_code}' "$url")"
+anon_status="$(curl_request "$url" "" "" -o /dev/null)"
 echo "unauthenticated_status=${anon_status}"
 [ "$anon_status" = "401" ] || { echo "expected 401 without credentials" >&2; exit 1; }
 
-status="$(curl -sS -o "$api" -w '%{http_code}' -H "Authorization: Bearer ${EXPORT_BEARER_TOKEN}" "$url")"
+status="$(curl_request "$url" "$EXPORT_BEARER_TOKEN" "" -o "$api")"
 echo "authenticated_status=${status}"
 [ "$status" = "200" ] || { echo "expected 200 with credentials" >&2; exit 1; }
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+bash test/curl-request.sh
 npm ci
 node --experimental-strip-types scripts/generate-feeling-catalog.mjs
 if ! git diff --exit-code -- src/feeling-catalog.data.ts >/dev/null || [ -n "$(git status --porcelain -- src/feeling-catalog.data.ts)" ]; then
