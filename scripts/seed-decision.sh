@@ -1,14 +1,11 @@
 #!/usr/bin/env bash
-# Enqueue the CCP-586 seed decision. Its id is a secret (DECISION_SEED_ID)
-# because this repo is public; without it the step is a no-op.
+# Enqueue the CCP-586 seed decision. The id is a plain label, not a
+# credential, so it lives here; DECISION_SEED_ID overrides it.
 # 201 = seeded, 409 = already there (answered or not); both are fine.
 set -euo pipefail
 source "$(dirname "$0")/curl-request.sh"
 
-if [ -z "${DECISION_SEED_ID:-}" ]; then
-  echo "decision_seed=skipped (DECISION_SEED_ID not set)"
-  exit 0
-fi
+export DECISION_SEED_ID="${DECISION_SEED_ID:-inbox-260902-ajay-session-6}"
 : "${BASE_URL:?BASE_URL is required}"
 : "${EXPORT_BEARER_TOKEN:?EXPORT_BEARER_TOKEN is required}"
 

@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       decision_id:
-        description: Decision id to read back (empty reads the DECISION_SEED_ID seed)
+        description: Decision id to read back (empty reads the seed in scripts/seed-decision.sh)
         required: false
 
 jobs:
@@ -26,5 +26,5 @@ jobs:
           EXPORT_BEARER_TOKEN: ${{ secrets.EXPORT_BEARER_TOKEN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          DECISION_ID: ${{ inputs.decision_id || secrets.DECISION_SEED_ID }}
+          DECISION_ID: ${{ inputs.decision_id || 'inbox-260902-ajay-session-6' }}
         run: bash scripts/decision-readback.sh "$DECISION_ID"
