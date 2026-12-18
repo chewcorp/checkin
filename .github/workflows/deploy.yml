@@ -95,5 +95,4 @@ jobs:
         env:
           BASE_URL: ${{ vars.BASE_URL }}
           EXPORT_BEARER_TOKEN: ${{ secrets.EXPORT_BEARER_TOKEN }}
-          DECISION_SEED_ID: ${{ secrets.DECISION_SEED_ID }}
         run: bash scripts/seed-decision.sh
