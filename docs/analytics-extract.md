@@ -4,6 +4,8 @@ This file mirrors [#14 Data extract for analytics](https://github.com/xchewtoyx/
 
 Issue #14 is the authoritative requirements record for the analytics extract. It refines the original request (preserved in that issue's edit history), separating the *what* (§3) from the suggested *how* (§5) so each can be judged on its own terms. Update the issue first; keep this file in sync when scope changes materially.
 
+See [what the watermark can reconstruct](analytics-extract-as-of-intent.md) for the current export limits.
+
 ## 1. Problem definition
 
 - **Now (R1):** The only path out of D1 is the pull-based `GET /api/responses` bearer endpoint (F6 of #1). An analytics platform cannot consume that as a bulk import source; prompts — including expired ones — are not exported at all, so answer rate (the KPI the #1 §5 validation gate is defined on) cannot be computed downstream; and because responses are overwritten in place on re-submission, any state the platform fails to capture in time is unrecoverable from the source.
