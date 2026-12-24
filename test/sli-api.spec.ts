@@ -12,7 +12,7 @@ import {
   recentExportSlots,
   trailingLondonWindow,
 } from "../src/health-strip";
-import { getLondonParts } from "../src/london-time";
+import { fromLondonWallClock, getLondonParts } from "../src/london-time";
 
 function requiredBinding(value: string | undefined, name: string): string {
   if (!value) {
@@ -146,6 +146,15 @@ async function clearManifests(): Promise<void> {
     prefix: "raw/cloudflare/checkins/manifests/",
   });
   await Promise.all(listed.objects.map((object) => bucket.delete(object.key)));
+}
+
+function windowStartMs(now: Date): number {
+  const window = trailingLondonWindow(now);
+  const start = fromLondonWallClock(window.start, 0);
+  if (!start) {
+    throw new Error(`London midnight missing for ${window.start}`);
+  }
+  return start.getTime();
 }
 
 function collectNumbers(value: unknown, into: number[]): void {
@@ -536,6 +545,212 @@ describe("GET /api/sli", () => {
     expect(body.recency).not.toBe(promptedObserved);
     expect(body.recency).not.toBe(manualObserved);
     expect(body.recency).not.toBe(promptedSubmitted);
+  });
+
+  it("returns the longest gap between answers in the 14-day window", async () => {
+    const before = new Date();
+    const startMs = windowStartMs(before);
+    const firstAt = new Date(startMs + 60 * 60 * 1000).toISOString();
+    const secondAt = new Date(startMs + 60 * 60 * 1000 + 8 * 86_400_000).toISOString();
+    const thirdAt = new Date(before.getTime() - 60 * 60 * 1000).toISOString();
+    await insertResponse({
+      id: "response-gap-first",
+      promptId: null,
+      feeling: "calm",
+      note: null,
+      observedAt: firstAt,
+      submittedAt: firstAt,
+    });
+    await insertResponse({
+      id: "response-gap-second",
+      promptId: null,
+      feeling: "calm",
+      note: null,
+      observedAt: secondAt,
+      submittedAt: secondAt,
+    });
+    await insertResponse({
+      id: "response-gap-third",
+      promptId: null,
+      feeling: "calm",
+      note: null,
+      observedAt: thirdAt,
+      submittedAt: thirdAt,
+    });
+
+    const response = await SELF.fetch("https://example.com/api/sli", {
+      headers: sliHeaders(),
+    });
+    const after = Date.now();
+    const body = (await response.json()) as {
+      longestGapMs: number;
+      recency: string | null;
+    };
+    expect(response.status).toBe(200);
+    expect(body.longestGapMs).toBe(Date.parse(secondAt) - Date.parse(firstAt));
+    expect(body.recency).toBe(thirdAt);
+    expect(after - Date.parse(thirdAt)).toBeLessThan(body.longestGapMs);
+  });
+
+  it("counts the gap from window start to the first answer", async () => {
+    const before = new Date();
+    const startMs = windowStartMs(before);
+    const answerAt = new Date(before.getTime() - 60 * 60 * 1000).toISOString();
+    await insertResponse({
+      id: "response-leading-gap",
+      promptId: null,
+      feeling: "calm",
+      note: null,
+      observedAt: answerAt,
+      submittedAt: answerAt,
+    });
+
+    const response = await SELF.fetch("https://example.com/api/sli", {
+      headers: sliHeaders(),
+    });
+    const after = Date.now();
+    const body = (await response.json()) as { longestGapMs: number };
+    const leading = Date.parse(answerAt) - startMs;
+    expect(response.status).toBe(200);
+    expect(body.longestGapMs).toBeGreaterThanOrEqual(leading);
+    expect(body.longestGapMs).toBeLessThanOrEqual(leading + (after - before.getTime()) + 5_000);
+    expect(after - Date.parse(answerAt)).toBeLessThan(body.longestGapMs);
+  });
+
+  it("counts the gap from the last answer to the read time", async () => {
+    const before = new Date();
+    const startMs = windowStartMs(before);
+    const answerAt = new Date(startMs + 60 * 60 * 1000).toISOString();
+    await insertResponse({
+      id: "response-trailing-gap",
+      promptId: null,
+      feeling: "calm",
+      note: null,
+      observedAt: answerAt,
+      submittedAt: answerAt,
+    });
+
+    const response = await SELF.fetch("https://example.com/api/sli", {
+      headers: sliHeaders(),
+    });
+    const after = Date.now();
+    const body = (await response.json()) as { longestGapMs: number };
+    const trailingMin = before.getTime() - Date.parse(answerAt);
+    expect(response.status).toBe(200);
+    expect(body.longestGapMs).toBeGreaterThanOrEqual(trailingMin);
+    expect(body.longestGapMs).toBeLessThanOrEqual(after - Date.parse(answerAt));
+    expect(Date.parse(answerAt) - startMs).toBeLessThan(body.longestGapMs);
+  });
+
+  it("returns the whole window as the gap when there are no answers", async () => {
+    const before = new Date();
+    const startMs = windowStartMs(before);
+    const response = await SELF.fetch("https://example.com/api/sli", {
+      headers: sliHeaders(),
+    });
+    const after = Date.now();
+    const body = (await response.json()) as {
+      longestGapMs: number;
+      recency: string | null;
+      coverage: { answer: { kind: string } };
+    };
+    expect(response.status).toBe(200);
+    expect(body.coverage.answer.kind).toBe("absent");
+    expect(body.recency).toBeNull();
+    expect(body.longestGapMs).toBeGreaterThanOrEqual(before.getTime() - startMs);
+    expect(body.longestGapMs).toBeLessThanOrEqual(after - startMs);
+  });
+
+  it("does not treat a back tap as an answer that ends a gap", async () => {
+    const londonDate = getLondonParts(new Date()).dateKey;
+    await insertPrompt({
+      id: `prompt-${londonDate}-w1`,
+      status: "reentered",
+      sentAt: `${londonDate}T08:01:00.000Z`,
+      expiresAt: `${londonDate}T20:01:00.000Z`,
+      token: "back-not-answer",
+    });
+
+    const before = new Date();
+    const startMs = windowStartMs(before);
+    const response = await SELF.fetch("https://example.com/api/sli", {
+      headers: sliHeaders(),
+    });
+    const after = Date.now();
+    const body = (await response.json()) as {
+      longestGapMs: number;
+      recency: string | null;
+      coverage: {
+        answer: { kind: string; answered?: number; sent?: number; back?: number };
+      };
+    };
+    expect(response.status).toBe(200);
+    expect(body.coverage.answer.kind).toBe("measured");
+    expect(body.coverage.answer.answered).toBe(0);
+    expect(body.coverage.answer.sent).toBe(1);
+    expect(body.coverage.answer.back).toBe(1);
+    expect(body.recency).toBeNull();
+    expect(body.longestGapMs).toBeGreaterThanOrEqual(before.getTime() - startMs);
+    expect(body.longestGapMs).toBeLessThanOrEqual(after - startMs);
+  });
+
+  it("keeps answered, closed, back, and recency unchanged for the same data", async () => {
+    const londonDate = getLondonParts(new Date()).dateKey;
+    const submittedAt = `${londonDate}T09:00:00.000Z`;
+    await insertPrompt({
+      id: `prompt-${londonDate}-w0`,
+      status: "answered",
+      sentAt: `${londonDate}T08:01:00.000Z`,
+      expiresAt: `${londonDate}T20:01:00.000Z`,
+      token: "parity-answered",
+    });
+    await insertPrompt({
+      id: `prompt-${londonDate}-w1`,
+      status: "reentered",
+      sentAt: `${londonDate}T12:01:00.000Z`,
+      expiresAt: `${londonDate}T20:01:00.000Z`,
+      token: "parity-back",
+    });
+    await insertResponse({
+      id: `response-prompt-${londonDate}-w0`,
+      promptId: `prompt-${londonDate}-w0`,
+      feeling: "calm",
+      note: null,
+      observedAt: submittedAt,
+      submittedAt,
+    });
+
+    const response = await SELF.fetch("https://example.com/api/sli", {
+      headers: sliHeaders(),
+    });
+    const text = await response.text();
+    const body = JSON.parse(text) as {
+      longestGapMs: number;
+      recency: string | null;
+      coverage: {
+        window: { dayCount: number };
+        answer: {
+          kind: string;
+          answered?: number;
+          sent?: number;
+          back?: number;
+          declined?: number;
+        };
+      };
+    };
+    expect(response.status).toBe(200);
+    expect(body.coverage.window.dayCount).toBe(14);
+    expect(body.coverage.answer).toMatchObject({
+      kind: "measured",
+      answered: 1,
+      declined: 0,
+      back: 1,
+      sent: 2,
+    });
+    expect(body.recency).toBe(submittedAt);
+    expect(typeof body.longestGapMs).toBe("number");
+    expect(text).not.toContain('"feeling"');
+    expect(text).not.toContain("calm");
   });
 
   it("ignores from and to query parameters", async () => {

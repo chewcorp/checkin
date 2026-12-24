@@ -12,6 +12,7 @@ import {
   assessHealth,
   parsePromptDateKey,
 } from "./health-strip";
+import { fromLondonWallClock } from "./london-time";
 
 declare const positiveCount: unique symbol;
 
@@ -39,6 +40,7 @@ export type SliBody = {
   readonly coverage: SliCoverage;
   readonly burden: BurdenReading;
   readonly recency: string | null;
+  readonly longestGapMs: number;
   readonly extract: SliExtract;
   readonly decisions?: DecisionSilence;
 };
@@ -82,6 +84,54 @@ async function latestSubmittedAt(db: D1Database): Promise<string | null> {
   return row?.latest_submitted_at ?? null;
 }
 
+function windowStartInstant(window: LondonDateWindow): Date {
+  const start = fromLondonWallClock(window.start, 0);
+  if (!start) {
+    throw new Error(`London midnight missing for ${window.start}`);
+  }
+  return start;
+}
+
+async function answeredAtMsInWindow(
+  db: D1Database,
+  windowStartMs: number,
+  nowMs: number,
+): Promise<number[]> {
+  const result = await db
+    .prepare(
+      `SELECT COALESCE(first_submitted_at, submitted_at) AS answered_at
+       FROM checkin_response`,
+    )
+    .all<{ answered_at: string | null }>();
+  const times: number[] = [];
+  for (const row of result.results ?? []) {
+    if (!row.answered_at) {
+      continue;
+    }
+    const ms = Date.parse(row.answered_at);
+    if (!Number.isFinite(ms) || ms < windowStartMs || ms > nowMs) {
+      continue;
+    }
+    times.push(ms);
+  }
+  times.sort((left, right) => left - right);
+  return times;
+}
+
+function longestGapMs(
+  windowStartMs: number,
+  nowMs: number,
+  answeredAtMs: readonly number[],
+): number {
+  let longest = 0;
+  let previous = windowStartMs;
+  for (const answeredAt of answeredAtMs) {
+    longest = Math.max(longest, answeredAt - previous);
+    previous = answeredAt;
+  }
+  return Math.max(longest, nowMs - previous);
+}
+
 async function countFailedInWindow(
   db: D1Database,
   window: LondonDateWindow,
@@ -116,9 +166,13 @@ function sliBody(
   strip: HealthStrip,
   failedCount: number,
   latest: string | null,
+  longestGap: number,
 ): SliBody {
   if (!Number.isInteger(failedCount) || failedCount < 0) {
     throw new Error("failed count must be a non-negative integer");
+  }
+  if (!Number.isInteger(longestGap) || longestGap < 0) {
+    throw new Error("longest gap must be a non-negative integer");
   }
   if (strip.answer.kind === "absent") {
     const coverage: AbsentCoverage = {
@@ -126,14 +180,26 @@ function sliBody(
       answer: strip.answer,
       failed: failedCount === 0 ? null : (failedCount as PositiveCount),
     };
-    return { coverage, burden: strip.burden, recency: latest, extract: strip.extract };
+    return {
+      coverage,
+      burden: strip.burden,
+      recency: latest,
+      longestGapMs: longestGap,
+      extract: strip.extract,
+    };
   }
   const coverage: MeasuredCoverage = {
     window: strip.window,
     answer: strip.answer,
     failed: failedCount,
   };
-  return { coverage, burden: strip.burden, recency: latest, extract: strip.extract };
+  return {
+    coverage,
+    burden: strip.burden,
+    recency: latest,
+    longestGapMs: longestGap,
+    extract: strip.extract,
+  };
 }
 
 export async function handleSli(
@@ -158,8 +224,17 @@ export async function handleSli(
     decisionSilence(source.DB, now),
   ]);
   const strip = assessHealth(facts);
-  const failedCount = await countFailedInWindow(source.DB, strip.window);
-  const document = sliBody(strip, failedCount, recency);
+  const windowStart = windowStartInstant(strip.window);
+  const [failedCount, answeredAtMs] = await Promise.all([
+    countFailedInWindow(source.DB, strip.window),
+    answeredAtMsInWindow(source.DB, windowStart.getTime(), now.getTime()),
+  ]);
+  const document = sliBody(
+    strip,
+    failedCount,
+    recency,
+    longestGapMs(windowStart.getTime(), now.getTime(), answeredAtMs),
+  );
   const body = {
     ...(recentManifestMissing(facts.extract)
       ? { ...document, extract: { kind: "error" as const, reason: "manifest_missing" as const } }
