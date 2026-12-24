@@ -98,6 +98,20 @@ describe('one-tap "back"', () => {
     expect(reopened).toContain("what feels closest?");
   });
 
+  it("is not offered on an answered prompt, so the answer is kept", async () => {
+    const live = await seed(["expired", "expired", "expired"]);
+    expect((await post(live.response_token, { feeling: "calm", intensity: 4 })).status).toBe(200);
+
+    expect(await (await SELF.fetch(url(live.response_token))).text()).not.toContain('id="back"');
+    expect((await post(live.response_token, { back: true })).status).toBe(400);
+    expect((await getPromptById(env.DB, live.id))?.status).toBe("answered");
+    expect(
+      await env.DB.prepare("SELECT feeling FROM checkin_response WHERE prompt_id = ?")
+        .bind(live.id)
+        .first(),
+    ).toEqual({ feeling: "calm" });
+  });
+
   it("reads one answered plus one back as 1/2 and counts back on /api/sli", async () => {
     const live = await seed(["expired", "expired", "expired"]);
     await env.DB.prepare("DELETE FROM checkin_prompt WHERE id != ?").bind(live.id).run();

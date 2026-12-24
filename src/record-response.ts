@@ -257,6 +257,9 @@ export async function isBackOffered(
   prompt: PromptRow,
   now: Date,
 ): Promise<boolean> {
+  if (prompt.status !== "sent" && prompt.status !== "reentered") {
+    return false;
+  }
   const nowIso = now.toISOString();
   const previous = await listRecentClosedPrompts(
     db,
