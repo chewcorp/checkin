@@ -231,6 +231,7 @@ describe("loadHealthFacts", () => {
       kind: "measured",
       answered: 0,
       declined: 1,
+      back: 0,
       sent: 1,
       percent: 0,
       band: "failure",

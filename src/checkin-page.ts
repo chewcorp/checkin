@@ -315,18 +315,22 @@ export function renderExpiredPage(): string {
   </main>`);
 }
 
-export function renderCheckinPage(prompt: PromptRow, now: Date): string {
+export function renderCheckinPage(prompt: PromptRow, now: Date, offerBack = false): string {
   if (!isPromptUsable(prompt, now)) {
     return renderExpiredPage();
   }
-  return renderFeelingForm("prompt", now);
+  return renderFeelingForm("prompt", now, offerBack);
 }
 
 export function renderManualCheckinPage(now: Date): string {
   return renderFeelingForm("manual", now);
 }
 
-function renderFeelingForm(mode: "prompt" | "manual", now: Date): string {
+function renderFeelingForm(
+  mode: "prompt" | "manual",
+  now: Date,
+  offerBack = false,
+): string {
   const manual = mode === "manual";
   const earliest = earliestManualObservedAt(now);
   const whenSection = manual
@@ -345,6 +349,18 @@ function renderFeelingForm(mode: "prompt" | "manual", now: Date): string {
     ? ""
     : `    <button type="button" class="decline" id="decline">Not now</button>
 `;
+  const backButton = offerBack
+    ? `    <button type="button" class="decline" id="back">back</button>
+`
+    : "";
+  const backSection = offerBack
+    ? `    <section class="recorded" id="returned">
+      <span class="word">back</span>
+      <p class="meta">This check-in is closed.</p>
+      <button class="change" id="returned-change" type="button">Change</button>
+    </section>
+`
+    : "";
   const skippedSection = manual
     ? ""
     : `    <section class="recorded" id="skipped">
@@ -402,12 +418,12 @@ ${whenSection}    <section id="row-0" class="ladder-row visible">
       </div>
       <div class="intensity" id="intensity" role="group" aria-label="Intensity from 1 to 10">${intensities}</div>
     </section>
-${declineButton}    <section class="recorded" id="recorded">
+${backButton}${declineButton}    <section class="recorded" id="recorded">
       <span class="word" id="recorded-word"></span>
       <p class="meta" id="recorded-meta"></p>
       <button class="change" id="recorded-change" type="button">${recordedChangeLabel}</button>
     </section>
-${skippedSection}    <p id="status" role="status"></p>
+${skippedSection}${backSection}    <p id="status" role="status"></p>
   </main>
   <div id="feeling-help" class="feeling-help" hidden>
     <div class="feeling-help-scrim" id="feeling-help-dismiss"></div>
@@ -582,6 +598,9 @@ ${skippedSection}    <p id="status" role="status"></p>
         ? ["row-0", "row-1", "row-2", "form-when", "form-note", "form-confidence", "form-intensity"]
         : ["row-0", "row-1", "row-2", "form-note", "form-confidence", "form-intensity", "decline"];
 
+      var backEl = document.getElementById("back");
+      if (backEl) formIds.push("back");
+
       function coreSector(word) {
         for (var i = 0; i < WHEEL.length; i++) {
           if (WHEEL[i].core === word) return WHEEL[i];
@@ -721,10 +740,6 @@ ${skippedSection}    <p id="status" role="status"></p>
         setClosed("recorded", recorded);
       }
 
-      function setSkipped(skipped) {
-        setClosed("skipped", skipped);
-      }
-
       function setClosed(which, open) {
         for (var i = 0; i < formIds.length; i++) {
           document.getElementById(formIds[i]).classList.toggle("hidden", open);
@@ -732,6 +747,8 @@ ${skippedSection}    <p id="status" role="status"></p>
         document.getElementById("recorded").classList.toggle("open", which === "recorded" && open);
         var skipped = document.getElementById("skipped");
         if (skipped) skipped.classList.toggle("open", which === "skipped" && open);
+        var returned = document.getElementById("returned");
+        if (returned) returned.classList.toggle("open", which === "returned" && open);
       }
 
       function submit(intensity, feeling, submittedConfidence, hue) {
@@ -769,14 +786,14 @@ ${skippedSection}    <p id="status" role="status"></p>
         });
       }
 
-      function submitDecline() {
+      function submitClose(body, which) {
         if (saving) return;
         saving = true;
         statusEl.textContent = "Saving…";
         fetch(window.location.pathname, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ decline: true }),
+          body: body,
         }).then(function (response) {
           saving = false;
           if (!response.ok) {
@@ -784,7 +801,7 @@ ${skippedSection}    <p id="status" role="status"></p>
             return;
           }
           statusEl.textContent = "";
-          setSkipped(true);
+          setClosed(which, true);
         }).catch(function () {
           saving = false;
           statusEl.textContent = "Could not save — please try again.";
@@ -792,7 +809,12 @@ ${skippedSection}    <p id="status" role="status"></p>
       }
 
       var declineEl = document.getElementById("decline");
-      if (declineEl) declineEl.addEventListener("click", submitDecline);
+      if (declineEl) declineEl.addEventListener("click", function () {
+        submitClose(JSON.stringify({ decline: true }), "skipped");
+      });
+      if (backEl) backEl.addEventListener("click", function () {
+        submitClose(JSON.stringify({ back: true }), "returned");
+      });
 
       document.getElementById("recorded-change").addEventListener("click", function () {
         setRecorded(false);
@@ -800,7 +822,11 @@ ${skippedSection}    <p id="status" role="status"></p>
 
       var skippedChange = document.getElementById("skipped-change");
       if (skippedChange) skippedChange.addEventListener("click", function () {
-        setSkipped(false);
+        setClosed("skipped", false);
+      });
+      var returnedChange = document.getElementById("returned-change");
+      if (returnedChange) returnedChange.addEventListener("click", function () {
+        setClosed("returned", false);
       });
     })();
   </script>`);
@@ -811,6 +837,16 @@ export function renderDeclinedPage(): string {
     <header>
       <p class="eyebrow">check-in</p>
       <h1>Not now</h1>
+    </header>
+    <p class="meta-text">This check-in is closed.</p>
+  </main>`);
+}
+
+export function renderBackPage(): string {
+  return pageShell(`  <main>
+    <header>
+      <p class="eyebrow">check-in</p>
+      <h1>back</h1>
     </header>
     <p class="meta-text">This check-in is closed.</p>
   </main>`);

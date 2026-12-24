@@ -21,7 +21,7 @@ export interface HealthFactsEnv {
   EXTRACT_BUCKET?: R2Bucket;
 }
 
-const DELIVERED: ReadonlySet<string> = new Set(["sent", "answered", "declined", "expired"]);
+const DELIVERED: ReadonlySet<string> = new Set(["sent", "answered", "declined", "reentered", "expired"]);
 
 interface PromptScanRow {
   id: string;
@@ -47,7 +47,7 @@ export async function loadDeliveredPrompts(
                WHERE id = 'response-' || checkin_prompt.id) AS answered_at
        FROM checkin_prompt
        WHERE id >= ? AND id < ?
-         AND status IN ('sent', 'answered', 'declined', 'expired')
+         AND status IN ('sent', 'answered', 'declined', 'reentered', 'expired')
          AND sent_at IS NOT NULL`,
     )
     .bind(`prompt-${window.start}`, `prompt-${addCivilDays(window.end, 1)}`)

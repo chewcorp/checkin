@@ -28,6 +28,7 @@ export type AnswerRateVerdict =
       reason: "too_few_prompts";
       answered: number;
       declined: number;
+      back: number;
       sent: number;
       rate: null;
     }
@@ -35,6 +36,7 @@ export type AnswerRateVerdict =
       status: "ok" | "breach";
       answered: number;
       declined: number;
+      back: number;
       sent: number;
       rate: number;
     };
@@ -71,6 +73,7 @@ export function evaluateAnswerRate(
   const nowIso = now.toISOString();
   let answered = 0;
   let declined = 0;
+  let back = 0;
   let sent = 0;
 
   for (const prompt of prompts) {
@@ -83,6 +86,8 @@ export function evaluateAnswerRate(
       answered += 1;
     } else if (outcome === "declined") {
       declined += 1;
+    } else if (outcome === "reentered") {
+      back += 1;
     }
   }
 
@@ -92,6 +97,7 @@ export function evaluateAnswerRate(
       reason: "too_few_prompts",
       answered,
       declined,
+      back,
       sent,
       rate: null,
     };
@@ -102,6 +108,7 @@ export function evaluateAnswerRate(
     status: rate >= ANSWER_RATE_THRESHOLD ? "ok" : "breach",
     answered,
     declined,
+    back,
     sent,
     rate,
   };
@@ -133,7 +140,9 @@ export function formatAlertMessage(
   window: { from: string; to: string },
 ): string {
   const figure = `${verdict.answered}/${verdict.sent} (${formatRatePercent(verdict.rate)})`;
-  const categories = `${verdict.answered} answered · ${verdict.declined} declined · ${verdict.sent - verdict.answered - verdict.declined} expired`;
+  const expired = verdict.sent - verdict.answered - verdict.declined - verdict.back;
+  const back = verdict.back > 0 ? ` · ${verdict.back} back` : "";
+  const categories = `${verdict.answered} answered · ${verdict.declined} declined · ${expired} expired${back}`;
   const span = `${window.from} → ${window.to}`;
   const threshold = formatRatePercent(ANSWER_RATE_THRESHOLD);
   if (notice === "breach") {

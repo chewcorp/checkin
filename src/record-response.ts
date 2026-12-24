@@ -1,12 +1,14 @@
-import { MANUAL_BACKDATE_DAYS, TOKEN_TTL_HOURS } from "./config";
+import { MANUAL_BACKDATE_DAYS, MISS_RUN_THRESHOLD, TOKEN_TTL_HOURS } from "./config";
 import { WHEEL_ERA } from "./feelings-wheel";
 import { getLondonParts, fromLondonWallClock, shiftDateKey } from "./london-time";
 import { log } from "./logger";
 import {
   Confidence,
   PromptRow,
+  closedPromptOutcome,
   deleteResponseForPrompt,
   getPromptByToken,
+  listRecentClosedPrompts,
   upsertResponse,
   updatePromptStatus,
 } from "./store";
@@ -249,6 +251,50 @@ export async function recordDecline(
   return { ok: true };
 }
 
+/** "back" is offered when the closed prompts just before this one are a run of misses. */
+export async function isBackOffered(
+  db: D1Database,
+  prompt: PromptRow,
+  now: Date,
+): Promise<boolean> {
+  if (prompt.status !== "sent" && prompt.status !== "reentered") {
+    return false;
+  }
+  const nowIso = now.toISOString();
+  const previous = await listRecentClosedPrompts(
+    db,
+    nowIso,
+    MISS_RUN_THRESHOLD,
+    prompt.scheduled_for,
+  );
+  return (
+    previous.length === MISS_RUN_THRESHOLD &&
+    previous.every((row) => {
+      const outcome = closedPromptOutcome(row.status, row.expires_at, nowIso);
+      return outcome === "expired" || outcome === "reentered";
+    })
+  );
+}
+
+export async function recordBack(
+  db: D1Database,
+  input: { token: string; now: Date },
+): Promise<RecordResponseResult> {
+  const live = await resolveLivePrompt(db, input.token, input.now);
+  if (!live.ok) {
+    return live;
+  }
+  const prompt = live.prompt;
+  if (!(await isBackOffered(db, prompt, input.now))) {
+    return rejectInvalid(prompt.id);
+  }
+
+  await deleteResponseForPrompt(db, prompt.id);
+  await updatePromptStatus(db, prompt.id, "reentered");
+  log("info", "prompt_reentered", { prompt_id: prompt.id });
+  return { ok: true };
+}
+
 export function isPromptUsable(prompt: PromptRow, now: Date): boolean {
   if (prompt.status === "expired") {
     return false;
@@ -259,7 +305,8 @@ export function isPromptUsable(prompt: PromptRow, now: Date): boolean {
   return (
     prompt.status === "sent" ||
     prompt.status === "answered" ||
-    prompt.status === "declined"
+    prompt.status === "declined" ||
+    prompt.status === "reentered"
   );
 }
 

@@ -1,5 +1,6 @@
 import { runAnswerRateAlert } from "./answer-rate-alert";
 import {
+  renderBackPage,
   renderCheckinPage,
   renderDeclinedPage,
   renderManualCheckinPage,
@@ -25,7 +26,13 @@ import { handleSli } from "./sli";
 import { log } from "./logger";
 import { runMissRunAlert } from "./miss-run-alert";
 import { NoopNotifier, Notifier, PushoverNotifier } from "./notifier";
-import { recordDecline, recordManualResponse, recordResponse } from "./record-response";
+import {
+  isBackOffered,
+  recordBack,
+  recordDecline,
+  recordManualResponse,
+  recordResponse,
+} from "./record-response";
 import { runScheduler, SchedulerEnv } from "./scheduler";
 import { getPromptByToken, listResponses } from "./store";
 import { runWeeklySummary } from "./weekly-summary";
@@ -80,7 +87,8 @@ async function handleCheckinToken(
   const now = new Date();
 
   if (request.method === "GET") {
-    return new Response(renderCheckinPage(prompt, now), {
+    const offerBack = await isBackOffered(env.DB, prompt, now);
+    return new Response(renderCheckinPage(prompt, now, offerBack), {
       headers: { "content-type": "text/html; charset=utf-8" },
     });
   }
@@ -91,6 +99,7 @@ async function handleCheckinToken(
 
   const payload = (await request.json()) as {
     decline?: boolean;
+    back?: boolean;
     feeling?: string;
     intensity?: number;
     note?: string;
@@ -105,6 +114,17 @@ async function handleCheckinToken(
       return new Response("Unavailable", { status });
     }
     return new Response(renderDeclinedPage(), {
+      headers: { "content-type": "text/html; charset=utf-8" },
+    });
+  }
+
+  if (payload.back === true) {
+    const back = await recordBack(env.DB, { token, now });
+    if (!back.ok) {
+      const status = back.reason === "not_found" ? 404 : 400;
+      return new Response("Unavailable", { status });
+    }
+    return new Response(renderBackPage(), {
       headers: { "content-type": "text/html; charset=utf-8" },
     });
   }
