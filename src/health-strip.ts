@@ -13,7 +13,7 @@ export const FRESH_WITHIN_MS = 24 * 60 * 60 * 1000;
 export const HEALTHY_FLOOR_PERCENT = 75;
 export const FRICTION_FLOOR_PERCENT = 50;
 
-export type DeliveredStatus = "sent" | "answered" | "declined" | "expired";
+export type DeliveredStatus = "sent" | "answered" | "declined" | "reentered" | "expired";
 
 /** Daily schedule slot on a prompt id (`prompt-YYYY-MM-DD-wN`). */
 export type WindowIndex = 0 | 1 | 2;
@@ -69,6 +69,7 @@ export type AnswerReading =
       readonly kind: "measured";
       readonly answered: number;
       readonly declined: number;
+      readonly back: number;
       readonly sent: number;
       readonly percent: number;
       readonly band: RateBand;
@@ -275,6 +276,7 @@ function answerReading(
 ): AnswerReading {
   let answered = 0;
   let declined = 0;
+  let back = 0;
   let sent = 0;
   for (const prompt of delivered) {
     if (prompt.dateKey < window.start || prompt.dateKey > window.end) {
@@ -289,6 +291,8 @@ function answerReading(
       answered += 1;
     } else if (outcome === "declined") {
       declined += 1;
+    } else if (outcome === "reentered") {
+      back += 1;
     }
   }
   if (sent === 0) {
@@ -299,6 +303,7 @@ function answerReading(
     kind: "measured",
     answered,
     declined,
+    back,
     sent,
     percent,
     band: bandForPercent(percent),
@@ -626,8 +631,9 @@ function answerCell(answer: AnswerReading): string {
   if (answer.kind === "absent") {
     return `<div data-answer="absent"><p class="eyebrow">Answer rate</p><p class="figure">Absent</p><p class="detail">No prompts closed in this window</p></div>`;
   }
-  const expired = answer.sent - answer.answered - answer.declined;
-  return `<div data-answer="measured" data-band="${answer.band}"><p class="eyebrow">Answer rate</p><p class="figure">${answer.answered}/${answer.sent} · ${answer.percent}% · ${bandLabel(answer.band)}</p><p class="detail">${answer.answered} answered · ${answer.declined} declined · ${expired} expired. Target ≥ ${HEALTHY_FLOOR_PERCENT}%</p></div>`;
+  const expired = answer.sent - answer.answered - answer.declined - answer.back;
+  const back = answer.back > 0 ? ` · ${answer.back} back` : "";
+  return `<div data-answer="measured" data-band="${answer.band}"><p class="eyebrow">Answer rate</p><p class="figure">${answer.answered}/${answer.sent} · ${answer.percent}% · ${bandLabel(answer.band)}</p><p class="detail">${answer.answered} answered · ${answer.declined} declined · ${expired} expired${back}. Target ≥ ${HEALTHY_FLOOR_PERCENT}%</p></div>`;
 }
 
 function extractCell(extract: ExtractReading): string {
@@ -734,7 +740,7 @@ export function renderHealthStrip(strip: HealthStrip): string {
     <div class="burden" data-burden><p class="eyebrow">By window</p><p class="detail">${escapeHtml(formatBurden(strip.burden))}</p></div>
   </section>
   <p class="window" data-window>${windowLine}</p>
-  <p class="footnote">Rate is answered / closed delivered prompts. Closed means answered, declined, or expired. Declines are not answers and not expiries. Failed sends are not in the denominator. An open link is not a miss yet. A window with no closed prompts is absent. Median is minutes from send to answer.</p>
+  <p class="footnote">Rate is answered / closed delivered prompts. Closed means answered, declined, expired, or back. Declines are not answers and not expiries. Failed sends are not in the denominator. An open link is not a miss yet. A window with no closed prompts is absent. Median is minutes from send to answer.</p>
 </main>
 </body>
 </html>`;

@@ -3,11 +3,12 @@ export type PromptStatus =
   | "sent"
   | "answered"
   | "declined"
+  | "reentered"
   | "expired"
   | "failed";
 
 /** Closed delivered outcomes. Overdue `sent` counts as expired. */
-export type ClosedPromptOutcome = "answered" | "declined" | "expired";
+export type ClosedPromptOutcome = "answered" | "declined" | "reentered" | "expired";
 
 /** Keep aligned with listRecentClosedPrompts' SQL prefilter. */
 export function closedPromptOutcome(
@@ -15,7 +16,12 @@ export function closedPromptOutcome(
   expiresAt: string | null,
   nowIso: string,
 ): ClosedPromptOutcome | null {
-  if (status === "answered" || status === "declined" || status === "expired") {
+  if (
+    status === "answered" ||
+    status === "declined" ||
+    status === "reentered" ||
+    status === "expired"
+  ) {
     return status;
   }
   if (status === "sent" && expiresAt !== null && expiresAt < nowIso) {
@@ -378,19 +384,20 @@ export async function listRecentClosedPrompts(
   db: D1Database,
   nowIso: string,
   limit: number,
+  scheduledBefore: string | null = null,
 ): Promise<PromptStatusRow[]> {
   const result = await db
     .prepare(
       // Keep this prefilter in sync with closedPromptOutcome; the parity test checks it.
       `SELECT id, status, expires_at FROM checkin_prompt
-       WHERE scheduled_for <= ? AND (
-         status IN ('answered', 'declined', 'expired')
+       WHERE scheduled_for <= ? AND scheduled_for < COALESCE(?, '9999') AND (
+         status IN ('answered', 'declined', 'reentered', 'expired')
          OR (status = 'sent' AND expires_at < ?)
        )
        ORDER BY scheduled_for DESC, id DESC
        LIMIT ?`,
     )
-    .bind(nowIso, nowIso, limit)
+    .bind(nowIso, scheduledBefore, nowIso, limit)
     .all<PromptStatusRow>();
   return result.results ?? [];
 }

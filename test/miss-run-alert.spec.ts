@@ -64,6 +64,7 @@ describe("runMissRunAlert", () => {
       sent: "sent",
       answered: "answered",
       declined: "declined",
+      reentered: "reentered",
       expired: "expired",
       failed: "failed",
     };

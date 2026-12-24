@@ -58,6 +58,7 @@ describe("evaluateAnswerRate", () => {
       status: "ok",
       answered: 35,
       declined: 0,
+      back: 0,
       sent: 41,
       rate: 35 / 41,
     });
@@ -81,6 +82,7 @@ describe("evaluateAnswerRate", () => {
       status: "ok",
       answered: 21,
       declined: 0,
+      back: 0,
       sent: 28,
       rate: 0.75,
     });
@@ -94,6 +96,7 @@ describe("evaluateAnswerRate", () => {
       reason: "too_few_prompts",
       answered: 0,
       declined: 0,
+      back: 0,
       sent: tooFew,
       rate: null,
     });
@@ -147,6 +150,7 @@ describe("evaluateAnswerRate", () => {
       status: "ok",
       answered: 12,
       declined: 1,
+      back: 0,
       sent: 14,
       rate: 12 / 14,
     });
@@ -184,7 +188,7 @@ describe("rollingFortnight", () => {
 
 describe("formatAlertMessage", () => {
   it("names the rate with its denominator", () => {
-    const verdict = { status: "breach" as const, answered: 30, declined: 0, sent: 41, rate: 30 / 41 };
+    const verdict = { status: "breach" as const, answered: 30, declined: 0, back: 0, sent: 41, rate: 30 / 41 };
     expect(formatAlertMessage("breach", verdict, { from: "2026-09-15", to: "2026-09-28" })).toBe(
       "Answer rate 30/41 (73.2%) over 2026-09-15 → 2026-09-28 is below the G1 75.0% threshold. 30 answered · 0 declined · 11 expired.",
     );
