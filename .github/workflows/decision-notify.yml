@@ -1,0 +1,22 @@
+name: Decision notify
+
+# Sends Russell one Pushover link for one open decision (CCP-1543). Started by
+# hand or by an agent, never on a schedule. The run log is public.
+on:
+  workflow_dispatch:
+    inputs:
+      decision_id:
+        description: Id of the open decision to send
+        required: true
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Send the notification
+        env:
+          BASE_URL: ${{ vars.BASE_URL }}
+          EXPORT_BEARER_TOKEN: ${{ secrets.EXPORT_BEARER_TOKEN }}
+          DECISION_ID: ${{ inputs.decision_id }}
+        run: bash scripts/notify-decision.sh "$DECISION_ID"
