@@ -52,7 +52,7 @@ Deploy is automated on push to `main` — see [docs/deploy.md](docs/deploy.md) f
 
 Secrets (Worker): `PUSHOVER_TOKEN`, `PUSHOVER_USER`, `EXPORT_BEARER_TOKEN`, `SLI_BEARER_TOKEN`. Vars: `BASE_URL`, `SCHEDULE_WINDOWS`.
 
-<!-- kitchen-cook-block v19 (source: chewcorp/kitchen docs/cook-block.md; copy verbatim) -->
+<!-- kitchen-cook-block v21 (source: chewcorp/kitchen docs/cook-block.md; copy verbatim) -->
 
 ## Cook rules
 
@@ -98,6 +98,17 @@ Secrets (Worker): `PUSHOVER_TOKEN`, `PUSHOVER_USER`, `EXPORT_BEARER_TOKEN`, `SLI
   gives a reason after it, put the reason on its own line.
 - Keep each PR to 500 changed lines. Land a larger card as linked small PRs, each
   with its own proof, and list them in your plan.
+- **Host sessions.** Open Remote Control on a host only for a step that needs
+  that host, and end the session when that step finishes. Say on the card that
+  it ended. A later host step opens a new session. The card and its repo own
+  the work, never the host.
+- **Consent covers access.** Russell, 26 Dec: "If I have consented to the work,
+  then I have consented to the access." Raise no access card and ask for no
+  typed yes for work he has agreed. Use a route that raises no card, such as a
+  preapproved folder or an agent already on that host. If there is none, hand
+  it to the coordinator, who keeps ownership, finds the way through and names
+  the next step and who takes it; never just wait. This never gets round a
+  permission check that refused a step, and amber and red merges stay his.
 - If something blocks you, comment on the PR (or the Linear card if there is no
   PR yet). Say what blocks you, the options, and which one you recommend. Then
   carry on with every part that is not blocked. Never end a session on a
@@ -111,6 +122,12 @@ Secrets (Worker): `PUSHOVER_TOKEN`, `PUSHOVER_USER`, `EXPORT_BEARER_TOKEN`, `SLI
   that it is real. Fix a real one, with a test if the fix needs one. If you
   can't tell, leave it for the rail's ruling. The held reply after the bot cap
   needs no check.
+- Fix a finding you confirmed in the push that answers its round. If that round is
+  still open when your turn ends, come back when it closes. If the finding arrives
+  after that push, fix it in the push that answers the next round. Calling it
+  optional, or saving a CI run, is no reason to leave it: an open thread blocks
+  the merge. Leave one open only when another rule here or a ruling tells you to,
+  and then your reply hands it to the rail.
 - Before fixing a finding, post one observable example of the supported
   behaviour in the PR. Replay the whole path with existing tests or fixtures:
   the failing case and one adjacent behaviour that must still work. When the
