@@ -69,6 +69,22 @@ field that is wrong. Queuing sends nothing to Russell.
 
 ### 2. Notify Russell
 
+Start the
+["Decision notify" workflow](https://github.com/chewcorp/checkin/actions/workflows/decision-notify.yml)
+with the decision's id. It uses the token GitHub already holds, so you don't
+need a copy. With the GitHub CLI:
+
+```bash
+gh workflow run decision-notify.yml -R chewcorp/checkin -f decision_id=shed-roof-quote
+```
+
+A green run means Pushover accepted the notification. A red run prints the
+status, and [decide-page.md](decide-page.md#the-notify-route) says what each one
+means. The run log is public and shows the id, so keep private details out of
+ids.
+
+A caller that already holds the token can call the route directly:
+
 ```bash
 curl -X POST "$BASE_URL/api/decisions/notify" \
   -H "authorization: Bearer $EXPORT_BEARER_TOKEN" \
