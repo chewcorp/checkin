@@ -21,6 +21,10 @@ class RecordingNotifier implements Notifier {
     return { id: "checkin" };
   }
 
+  async sendDecision(_question: string, _url: string): Promise<NotificationResult> {
+    return { id: "decision" };
+  }
+
   async sendAlert(_title: string, _message: string): Promise<NotificationResult> {
     return { id: "alert" };
   }

@@ -19,6 +19,7 @@ describe("runMissRunAlert", () => {
     deliversNotifications: true,
     sendAlert,
     sendCheckin: async () => ({ id: "checkin" }),
+    sendDecision: async () => ({ id: "decision" }),
     sendWeeklySummary: async () => ({ id: "weekly" }),
   };
 

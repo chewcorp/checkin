@@ -4,11 +4,7 @@ The queue holds short questions that need Russell's yes, no or pick. This guide
 covers answering them, and asking them from an agent or script. The design and
 the exact behaviour of each link are in [decide-page.md](decide-page.md).
 
-> **Planned in CCP-1538:** the Pushover notification, its phone link and
-> `POST /api/decisions/notify`. Until that ships, answer at `/decide`, which
-> asks for a login. Everything else here works today.
-
-## Answering on your phone (planned in CCP-1538)
+## Answering on your phone
 
 1. Pam sends a Pushover notification that shows the question.
 2. Tap it. The page opens with no login.
@@ -71,7 +67,7 @@ curl -X POST "$BASE_URL/api/decisions" \
 201 means it is queued. 409 means the id has been used before. 400 names the
 field that is wrong. Queuing sends nothing to Russell.
 
-### 2. Notify Russell (planned in CCP-1538)
+### 2. Notify Russell
 
 ```bash
 curl -X POST "$BASE_URL/api/decisions/notify" \

@@ -35,6 +35,10 @@ class RecordingNotifier implements Notifier {
     return { id: "noop" };
   }
 
+  async sendDecision(_question: string, _url: string): Promise<NotificationResult> {
+    return { id: "noop" };
+  }
+
   async sendWeeklySummary(_message: string): Promise<NotificationResult> {
     return { id: "noop-weekly" };
   }

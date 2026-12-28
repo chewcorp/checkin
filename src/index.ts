@@ -21,7 +21,7 @@ import {
 } from "./export";
 import { loadHealthFacts } from "./health-facts";
 import { assessHealth, renderHealthStrip } from "./health-strip";
-import { handleDecidePage, handleDecisionsApi } from "./decisions";
+import { handleDecidePage, handleDecisionLink, handleDecisionNotify, handleDecisionsApi } from "./decisions";
 import { handleSli } from "./sli";
 import { log } from "./logger";
 import { runMissRunAlert } from "./miss-run-alert";
@@ -309,6 +309,16 @@ export default {
 
     if (url.pathname === "/decide") {
       return redirectToHttpsIfNeeded(request) ?? handleDecidePage(request, env);
+    }
+
+    const linkMatch = url.pathname.match(/^\/d\/([a-f0-9]+)$/);
+    if (linkMatch) {
+      return redirectToHttpsIfNeeded(request) ?? handleDecisionLink(request, env, linkMatch[1]);
+    }
+
+    // POST only: GET /api/decisions/notify still reads back a decision with the id "notify".
+    if (url.pathname === "/api/decisions/notify" && request.method === "POST") {
+      return redirectToHttpsIfNeeded(request) ?? handleDecisionNotify(request, env, buildNotifier(env));
     }
 
     const decisionMatch = url.pathname.match(/^\/api\/decisions(?:\/([^/]+))?$/);
