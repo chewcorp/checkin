@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>decide: phone page (mockup for CCP-1537)</title>
+<style>
+  :root {
+    --ground: #faf9f7;
+    --surface: #ffffff;
+    --ink: #1f2328;
+    --muted: #6b6f76;
+    --line: #e4e1db;
+    --focus: #4a6fdc;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #15171a;
+      --surface: #1d2025;
+      --ink: #e8eaed;
+      --muted: #9aa0a8;
+      --line: #2b2f36;
+      --focus: #7c96e8;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { max-width: 26rem; margin: 0 auto; padding: 1.1rem 1.1rem 1.5rem; }
+  .meta { color: var(--muted); font-size: 0.92rem; margin: 0; overflow-wrap: anywhere; }
+  h1 { font-size: 1.55rem; font-weight: 800; line-height: 1.25; margin: 0.5rem 0; text-wrap: balance; overflow-wrap: anywhere; }
+  .context { display: inline-flex; align-items: center; min-height: 44px; color: var(--focus); font-weight: 600; }
+  button {
+    font: inherit;
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 0.9rem;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+  }
+  .main { display: grid; gap: 0.7rem; margin: 1.1rem 0 1.6rem; }
+  .main button { min-height: 60px; padding: 0.7rem 1rem; font-size: 1.2rem; font-weight: 700; border-color: var(--focus); }
+  .aside { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; }
+  .aside button { min-height: 48px; padding: 0.4rem; font-size: 0.95rem; color: var(--muted); }
+  .kept { border: 1px solid var(--line); background: var(--surface); border-radius: 1rem; padding: 1.1rem; margin: 1.1rem 0; }
+  .kept strong { display: block; font-size: 1.5rem; font-weight: 800; overflow-wrap: anywhere; }
+  :is(a, button):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  /* Mockup only: one screen at a time, chosen by the address fragment. */
+  section { display: none; }
+  section:target, main:not(:has(section:target)) #question { display: block; }
+  nav { max-width: 26rem; margin: 0 auto; padding: 1rem 1.1rem; border-top: 1px dashed var(--line); color: var(--muted); font-size: 0.85rem; }
+  nav a { color: var(--muted); display: inline-block; padding: 0.35rem 0.5rem 0.35rem 0; }
+</style>
+</head>
+<body>
+<main>
+  <section id="question">
+    <p class="meta">review · 3 open · asked 27 Dec</p>
+    <h1>Two quotes are in for the shed roof. Take the lower one, or wait for a third?</h1>
+    <p class="meta">shed-roof-quote</p>
+    <a class="context" href="https://example.com/">Read the context</a>
+    <form action="#answered">
+      <div class="main"><button>lower quote</button><button>wait</button></div>
+      <div class="aside"><button>Defer</button><button>Skip</button><button>Need context</button></div>
+    </form>
+  </section>
+
+  <section id="yes-no">
+    <p class="meta">friction · 1 open · asked 28 Dec</p>
+    <h1>Keep the reminder to water the plants?</h1>
+    <p class="meta">plant-reminder</p>
+    <form action="#answered-last">
+      <div class="main"><button>Yes</button><button>No</button></div>
+      <div class="aside"><button>Defer</button><button>Skip</button><button>Need context</button></div>
+    </form>
+  </section>
+
+  <section id="answered">
+    <h1>Answer saved</h1>
+    <p class="meta">Two quotes are in for the shed roof. Take the lower one, or wait for a third?</p>
+    <div class="kept"><strong>wait</strong><p class="meta">Saved 28 Dec, 16:02</p></div>
+    <p class="meta">2 more open. Each one comes with its own link. You can close this page.</p>
+  </section>
+
+  <section id="answered-last">
+    <h1>Answer saved</h1>
+    <p class="meta">Keep the reminder to water the plants?</p>
+    <div class="kept"><strong>Yes</strong><p class="meta">Saved 28 Dec, 16:05</p></div>
+    <p class="meta">Nothing else is waiting. You can close this page.</p>
+  </section>
+
+  <section id="already">
+    <h1>Already answered</h1>
+    <p class="meta">Two quotes are in for the shed roof. Take the lower one, or wait for a third?</p>
+    <div class="kept"><strong>wait</strong><p class="meta">Saved 28 Dec, 16:02</p></div>
+    <p class="meta">The first answer is kept, so nothing has changed. 2 more open.</p>
+  </section>
+
+  <section id="expired">
+    <h1>This link has expired</h1>
+    <p class="meta">It can’t save an answer any more. If the decision is still open, Pam can send you a new link.</p>
+  </section>
+
+  <section id="unknown">
+    <h1>This link doesn’t work</h1>
+    <p class="meta">It doesn’t match any decision. Open the link from the latest notification.</p>
+  </section>
+
+  <section id="empty">
+    <h1>Nothing to decide</h1>
+    <p class="meta">The queue is clear.</p>
+  </section>
+</main>
+<nav aria-label="Mockup screens">
+  Mockup screens (not part of the page):<br>
+  <a href="#question">question</a> <a href="#yes-no">yes or no</a> <a href="#answered">answered</a>
+  <a href="#answered-last">answered, last one</a> <a href="#already">already answered</a>
+  <a href="#expired">expired link</a> <a href="#unknown">unknown link</a> <a href="#empty">empty queue</a>
+</nav>
+</body>
+</html>
