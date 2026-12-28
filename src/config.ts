@@ -2,6 +2,8 @@ export const TIMEZONE = "Europe/London";
 export const PROMPT_DAY_START = "08:00";
 export const PROMPT_DAY_END = "20:00";
 export const TOKEN_TTL_HOURS = 16;
+/** Longer than a check-in link: a decision doesn't go stale, and an expired link is a dead end on the phone. */
+export const DECISION_LINK_TTL_DAYS = 7;
 export const DEFAULT_WINDOWS = "09:00-11:00,13:00-15:00,17:00-19:00";
 
 /**

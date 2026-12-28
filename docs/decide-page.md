@@ -12,15 +12,17 @@ Every screen is in the mockup,
 browser; it is self-contained. To use the queue, read the
 [guide](decide-guide.md).
 
-## What exists and what is planned
+## The parts
 
-| Part | State |
+| Part | What it does |
 |---|---|
-| `decision` table, `/api/decisions`, `/api/decisions/:id` | Exists |
-| `/decide`, behind the operator login, showing the oldest open decision | Exists |
-| `POST /api/decisions/notify`, which sends one notification | Planned in CCP-1538 |
-| `/d/<token>`, the phone page with no login | Planned in CCP-1538 |
-| The look in the mockup, on both `/d/<token>` and `/decide` | Planned in CCP-1538 |
+| `/api/decisions`, `/api/decisions/:id` | Queue a decision, list the open ones, read an answer |
+| `POST /api/decisions/notify` | Sends one notification for one decision |
+| `/d/<token>` | The phone page, with no login, for one decision |
+| `/decide` | The same look behind the operator login, showing the oldest open decision |
+| `decision`, `decision_link` | The D1 tables for decisions and for the links sent |
+
+The code is in `src/decisions.ts`.
 
 ## The journey
 
@@ -83,7 +85,7 @@ When nothing else is open, "Answer saved" says so.
 "Nothing to decide" is the empty queue. It appears on `/decide`, which is not
 tied to one decision and moves on to the next open one after each answer.
 
-## Rules for the build
+## Rules the code keeps
 
 1. **A link answers only its own decision.** The decision comes from the
    stored link, never from the form.

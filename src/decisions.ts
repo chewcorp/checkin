@@ -1,5 +1,9 @@
 import { escapeHtml } from "./checkin-page";
+import { DECISION_LINK_TTL_DAYS, TIMEZONE } from "./config";
 import { authorizeReport, REPORT_AUTH_CHALLENGE } from "./export";
+import { log } from "./logger";
+import { Notifier } from "./notifier";
+import { createResponseToken } from "./token";
 
 export const DECISION_BLOCKS = ["inbox", "friction", "wap", "review"] as const;
 export type DecisionBlocks = (typeof DECISION_BLOCKS)[number];
@@ -27,6 +31,7 @@ interface DecisionRow extends Omit<Decision, "options"> {
 export interface DecisionEnv {
   DB: D1Database;
   EXPORT_BEARER_TOKEN?: string;
+  BASE_URL: string;
 }
 
 function fromRow(row: DecisionRow): Decision {
@@ -157,6 +162,8 @@ const HTML_HEADERS = {
   "content-type": "text/html; charset=utf-8",
   "x-frame-options": "DENY",
   "content-security-policy": "frame-ancestors 'none'",
+  // Keeps a phone link out of the context link's Referer. "no-referrer" would also blank our own Origin.
+  "referrer-policy": "same-origin",
 };
 
 function unauthorized(): Response {
@@ -207,6 +214,77 @@ export async function handleDecisionsApi(request: Request, env: DecisionEnv, id:
   return new Response(JSON.stringify(await getDecision(env.DB, d.id)), { status: 201, headers: JSON_HEADERS });
 }
 
+/** POST /api/decisions/notify: send Russell one phone link for one open decision. */
+export async function handleDecisionNotify(request: Request, env: DecisionEnv, notifier: Notifier): Promise<Response> {
+  if (!authorizeReport(request, env.EXPORT_BEARER_TOKEN)) return unauthorized();
+  if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
+    return new Response("Unsupported Media Type", { status: 415 });
+  }
+  let id: unknown;
+  try {
+    id = ((await request.json()) as { id?: unknown } | null)?.id;
+  } catch {
+    return new Response("Invalid request", { status: 400 });
+  }
+  if (typeof id !== "string") return new Response("invalid id", { status: 400 });
+  const decision = await getDecision(env.DB, id);
+  if (!decision) return new Response("Not found", { status: 404 });
+  if (decision.answered_at !== null) return new Response("Already answered", { status: 409 });
+  if (!notifier.deliversNotifications) return new Response("Pushover is not configured", { status: 503 });
+
+  const token = createResponseToken();
+  const expiresAt = new Date(Date.now() + DECISION_LINK_TTL_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  // Stored before sending, so a link that arrives always works.
+  await env.DB.prepare("INSERT INTO decision_link (token, decision_id, expires_at) VALUES (?, ?, ?)")
+    .bind(token, id, expiresAt)
+    .run();
+  try {
+    const sent = await notifier.sendDecision(decision.prompt, `${env.BASE_URL.replace(/\/$/, "")}/d/${token}`);
+    return new Response(JSON.stringify({ id, notification_id: sent.id, expires_at: expiresAt }), { headers: JSON_HEADERS });
+  } catch (error) {
+    log("error", "decision_notify_failed", { decision_id: id, error: String(error) });
+    return new Response("Notification failed", { status: 502 });
+  }
+}
+
+/** GET/POST /d/:token: one decision, opened from its notification with no login. The token is the credential. */
+export async function handleDecisionLink(request: Request, env: DecisionEnv, token: string): Promise<Response> {
+  if (request.method !== "GET" && request.method !== "POST") return new Response("Method Not Allowed", { status: 405 });
+  const page = (body: string, status = 200) => new Response(pageShell(body), { status, headers: HTML_HEADERS });
+
+  const now = new Date();
+  const link = await env.DB.prepare("SELECT decision_id, expires_at FROM decision_link WHERE token = ?")
+    .bind(token)
+    .first<{ decision_id: string; expires_at: string }>();
+  const decision = link && (await getDecision(env.DB, link.decision_id));
+  if (!decision) {
+    return page(
+      `<h1>This link doesn’t work</h1><p class="meta">It doesn’t match any decision. Open the link from the latest notification.</p>`,
+      404,
+    );
+  }
+  if (link.expires_at <= now.toISOString()) {
+    return page(
+      `<h1>This link has expired</h1><p class="meta">It can’t save an answer any more. If the decision is still open, Pam can send you a new link.</p>`,
+      410,
+    );
+  }
+
+  if (request.method === "GET" && decision.answered_at === null) {
+    return page(questionBody(decision, (await listOpenDecisions(env.DB)).length));
+  }
+  let saved = false;
+  if (request.method === "POST" && decision.answered_at === null) {
+    const result = await answerDecision(env.DB, decision.id, String((await request.formData()).get("answer") ?? ""), now);
+    if (!result.ok && result.status !== 409) return new Response("Invalid answer", { status: result.status });
+    saved = result.ok;
+  }
+  // Read again: a tap that lost a race must show the answer that was kept.
+  const kept = (await getDecision(env.DB, decision.id)) ?? decision;
+  const body = answeredBody(kept, saved, (await listOpenDecisions(env.DB)).length);
+  return page(body, request.method === "POST" && !saved ? 409 : 200);
+}
+
 /** GET/POST /decide: one open decision per screen; one tap answers it. */
 export async function handleDecidePage(request: Request, env: DecisionEnv): Promise<Response> {
   if (!authorizeReport(request, env.EXPORT_BEARER_TOKEN)) return unauthorized();
@@ -225,47 +303,108 @@ export async function handleDecidePage(request: Request, env: DecisionEnv): Prom
   if (request.method !== "GET") return new Response("Method Not Allowed", { status: 405 });
 
   const open = await listOpenDecisions(env.DB);
-  return new Response(renderDecidePage(open[0] ?? null, open.length), { headers: HTML_HEADERS });
+  const body = open[0]
+    ? questionBody(open[0], open.length)
+    : `<h1>Nothing to decide</h1><p class="meta">The queue is clear.</p>`;
+  return new Response(pageShell(body), { headers: HTML_HEADERS });
 }
 
 function answerLabel(answer: string): string {
-  return answer.startsWith("pick:") ? answer.slice(5) : answer === "need-context" ? "Need context" : answer;
+  if (answer.startsWith("pick:")) return answer.slice(5);
+  return answer === "need-context" ? "Need context" : answer[0].toUpperCase() + answer.slice(1);
 }
 
-export function renderDecidePage(decision: Decision | null, openCount: number): string {
-  const body = decision
-    ? `<p class="meta">${escapeHtml(decision.blocks)} · ${openCount} open · asked ${escapeHtml(decision.asked_at.slice(0, 10))}</p>
+function londonTime(iso: string, options: Intl.DateTimeFormatOptions): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: TIMEZONE, day: "numeric", month: "short", ...options }).format(new Date(iso));
+}
+
+function answerButton(answer: string): string {
+  return `<button name="answer" value="${escapeHtml(answer)}">${escapeHtml(answerLabel(answer))}</button>`;
+}
+
+function questionBody(decision: Decision, openCount: number): string {
+  const main = allowedAnswers(decision).slice(0, -ALWAYS_ANSWERS.length);
+  return `<p class="meta">${escapeHtml(decision.blocks)} · ${openCount} open · asked ${londonTime(decision.asked_at, {})}</p>
   <h1>${escapeHtml(decision.prompt)}</h1>
   <p class="meta">${escapeHtml(decision.id)}</p>
-  ${decision.context_link ? `<p><a href="${escapeHtml(decision.context_link)}">Context</a></p>` : ""}
+  ${decision.context_link ? `<a class="context" href="${escapeHtml(decision.context_link)}">Read the context</a>` : ""}
   <form method="post">
     <input type="hidden" name="id" value="${escapeHtml(decision.id)}">
-    <div class="main">${allowedAnswers(decision)
-      .filter((a) => !(ALWAYS_ANSWERS as readonly string[]).includes(a))
-      .map((a) => `<button name="answer" value="${escapeHtml(a)}">${escapeHtml(answerLabel(a))}</button>`)
-      .join("")}</div>
-    <div class="aside">${ALWAYS_ANSWERS.map(
-      (a) => `<button name="answer" value="${a}">${escapeHtml(answerLabel(a))}</button>`,
-    ).join("")}</div>
-  </form>`
-    : `<h1>Nothing to decide</h1><p class="meta">The queue is clear.</p>`;
+    <div class="main">${main.map(answerButton).join("")}</div>
+    <div class="aside">${ALWAYS_ANSWERS.map(answerButton).join("")}</div>
+  </form>`;
+}
+
+function answeredBody(decision: Decision, saved: boolean, openCount: number): string {
+  const others = openCount > 0 ? `${openCount} more open.` : "Nothing else is waiting.";
+  return `<h1>${saved ? "Answer saved" : "Already answered"}</h1>
+  <p class="meta">${escapeHtml(decision.prompt)}</p>
+  <div class="kept"><strong>${escapeHtml(answerLabel(decision.answer!))}</strong><p class="meta">Saved ${londonTime(decision.answered_at!, { hour: "2-digit", minute: "2-digit" })}</p></div>
+  <p class="meta">${
+    saved
+      ? `${others}${openCount > 0 ? " Each one comes with its own link." : ""} You can close this page.`
+      : `The first answer is kept, so nothing has changed. ${others}`
+  }</p>`;
+}
+
+const STYLE = `
+  :root {
+    --ground: #faf9f7;
+    --surface: #ffffff;
+    --ink: #1f2328;
+    --muted: #6b6f76;
+    --line: #e4e1db;
+    --focus: #4a6fdc;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #15171a;
+      --surface: #1d2025;
+      --ink: #e8eaed;
+      --muted: #9aa0a8;
+      --line: #2b2f36;
+      --focus: #7c96e8;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { max-width: 26rem; margin: 0 auto; padding: 1.1rem 1.1rem 1.5rem; }
+  .meta { color: var(--muted); font-size: 0.92rem; margin: 0; overflow-wrap: anywhere; }
+  h1 { font-size: 1.55rem; font-weight: 800; line-height: 1.25; margin: 0.5rem 0; text-wrap: balance; overflow-wrap: anywhere; }
+  .context { display: inline-flex; align-items: center; min-height: 44px; color: var(--focus); font-weight: 600; }
+  button {
+    font: inherit;
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 0.9rem;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+  }
+  .main { display: grid; gap: 0.7rem; margin: 1.1rem 0 1.6rem; }
+  .main button { min-height: 60px; padding: 0.7rem 1rem; font-size: 1.2rem; font-weight: 700; border-color: var(--focus); }
+  .aside { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; }
+  .aside button { min-height: 48px; padding: 0.4rem; font-size: 0.95rem; color: var(--muted); }
+  .kept { border: 1px solid var(--line); background: var(--surface); border-radius: 1rem; padding: 1.1rem; margin: 1.1rem 0; }
+  .kept strong { display: block; font-size: 1.5rem; font-weight: 800; overflow-wrap: anywhere; }
+  :is(a, button):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+`;
+
+function pageShell(body: string): string {
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>decide</title>
-  <style>
-    body { margin: 0; font-family: system-ui, sans-serif; color: #222; background: #f6f5f2; }
-    main { max-width: 32rem; margin: 0 auto; padding: 1.5rem 1rem; }
-    h1 { font-size: 1.35rem; line-height: 1.35; }
-    .meta { color: #666; font-size: 0.9rem; }
-    button { font: inherit; border: 1px solid #bbb; border-radius: 0.75rem; background: #fff; cursor: pointer; }
-    .main { display: grid; gap: 0.75rem; margin: 1.5rem 0; }
-    .main button { padding: 1.1rem; font-size: 1.2rem; }
-    .aside { display: flex; gap: 0.5rem; }
-    .aside button { flex: 1; padding: 0.7rem; color: #555; }
-  </style>
+  <style>${STYLE}</style>
 </head>
 <body>
 <main>
