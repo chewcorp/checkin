@@ -13,7 +13,7 @@ const ALWAYS_ANSWERS = ["defer", "skip", "need-context"] as const;
 const ID_PATTERN = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,200}$/;
 const PROMPT_MAX = 280;
 // A sentence can end inside closing quotes or brackets, unless the text runs on in lower case: “Go!” or “Stop!”.
-const SENTENCE_END = /[.!?](?:(?=\s|$)|[\p{Pe}\p{Pf}"']+(?=\s|$)(?!\s+[\p{Ps}\p{Pi}"']*\p{Ll}))/gu;
+const SENTENCE_END = /[.!?](?:(?=\s|$)|[\p{Pe}\p{Pf}"']+(?=\s|$)(?![\p{P}\s]*\p{Ll}))/gu;
 // Pushover allows 1024 characters a message; the prompt, a blank line and the context go in one.
 const CONTEXT_MAX = 700;
 

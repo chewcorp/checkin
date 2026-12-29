@@ -393,8 +393,11 @@ describe("validateEnqueue", () => {
     expect(validateEnqueue({ id: "a.b", prompt: "x?", context: "Why.", blocks: "inbox" })).toMatchObject({ ok: true });
   });
 
-  it("counts two sentences as two when a quote ends mid-sentence", () => {
-    const prompt = "Did they mean “Go!” or “Stop!” here? Pick one.";
+  it.each([
+    "Did they mean “Go!” or “Stop!” here? Pick one.",
+    "Did they mean “Go!” — or “Stop!” here? Pick one.",
+    "Did they mean “Go!” … or “Stop!” here? Pick one.",
+  ])("counts two sentences as two when a quote ends mid-sentence: %s", (prompt) => {
     expect(validateEnqueue({ id: "a", prompt, context: "Why.", blocks: "inbox" })).toMatchObject({ ok: true });
   });
 
