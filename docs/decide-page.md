@@ -30,8 +30,8 @@ The code is in `src/decisions.ts`.
 2. Pam decides it is time to ask and calls `POST /api/decisions/notify` with
    the decision's id. No scheduled job sends these.
 3. The Worker makes a new random link for that decision and sends it by
-   Pushover. The notification shows the question itself, so Russell can tell
-   whether to open it now.
+   Pushover. The notification shows the question and its context, so Russell
+   can decide from the notification alone.
 4. Russell taps the notification. The question opens with no login.
 5. One tap on an answer saves it and shows what was saved.
 6. Pam or Strategy Lab reads the answer from `GET /api/decisions/:id`.
@@ -47,7 +47,9 @@ From top to bottom:
 - **The question,** at most two sentences (the API already enforces this).
 - **The decision's id,** small, because some questions are generic and the id
   names the note.
-- **Read the context,** only when the decision has a `context_link`.
+- **The context:** what the question is about and what each answer leads to.
+  Every new decision must have it.
+- **Read more,** only when the decision has a `context_link`.
 - **The main answers:** Yes and No, or one button for each option. Full width
   and at least 60px high.
 - **Defer, Skip and Need context:** smaller, in one row, set apart so they
@@ -119,9 +121,10 @@ tied to one decision and moves on to the next open one after each answer.
 | No or wrong token | 401 |
 | No such decision | 404 |
 | Already answered, so nothing is sent | 409 |
+| Queued before context was required, so nothing is sent | 422 |
 | Pushover refused or couldn't be reached | 502 |
 | Pushover isn't set up on this Worker | 503 |
 
-The notification's title is "Decision", its text is the question, and its link
-is labelled "Answer". The question therefore passes through Pushover, as the
+The notification's title is "Decision", its text is the question followed by the
+context, and its link is labelled "Answer". Both therefore pass through Pushover, as the
 weekly mood summary already does.

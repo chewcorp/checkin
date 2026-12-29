@@ -12,10 +12,14 @@ const ALWAYS_ANSWERS = ["defer", "skip", "need-context"] as const;
 // "." and ".." are excluded: URL parsing drops them, so /api/decisions/:id could never read them back.
 const ID_PATTERN = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,200}$/;
 const PROMPT_MAX = 280;
+// Pushover allows 1024 characters a message; the prompt, a blank line and the context go in one.
+const CONTEXT_MAX = 700;
 
 export interface Decision {
   id: string;
   prompt: string;
+  // null only on decisions queued before context was required.
+  context: string | null;
   asked_at: string;
   context_link: string | null;
   options: string[] | null;
@@ -77,6 +81,7 @@ export async function answerDecision(
 type EnqueueInput = {
   id?: unknown;
   prompt?: unknown;
+  context?: unknown;
   context_link?: unknown;
   options?: unknown;
   blocks?: unknown;
@@ -85,13 +90,16 @@ type EnqueueInput = {
 export function validateEnqueue(
   input: EnqueueInput,
 ): { ok: true; value: Omit<Decision, "asked_at" | "answer" | "answered_at"> } | { ok: false; error: string } {
-  const { id, prompt, context_link, options, blocks } = input;
+  const { id, prompt, context, context_link, options, blocks } = input;
   if (typeof id !== "string" || !ID_PATTERN.test(id)) return { ok: false, error: "invalid id" };
   if (typeof prompt !== "string" || prompt.trim().length === 0 || prompt.length > PROMPT_MAX) {
     return { ok: false, error: "invalid prompt" };
   }
   if ((prompt.match(/[.!?](\s|$)/g) ?? []).length > 2) {
     return { ok: false, error: "prompt must be at most two sentences" };
+  }
+  if (typeof context !== "string" || context.trim().length === 0 || context.length > CONTEXT_MAX) {
+    return { ok: false, error: `context is required, up to ${CONTEXT_MAX} characters: say what this is about and what each answer leads to` };
   }
   if (typeof blocks !== "string" || !(DECISION_BLOCKS as readonly string[]).includes(blocks)) {
     return { ok: false, error: "invalid blocks" };
@@ -117,6 +125,7 @@ export function validateEnqueue(
     value: {
       id,
       prompt: prompt.trim(),
+      context: context.trim(),
       context_link: (context_link as string | null | undefined) ?? null,
       options: opts,
       blocks: blocks as DecisionBlocks,
@@ -205,10 +214,10 @@ export async function handleDecisionsApi(request: Request, env: DecisionEnv, id:
   if (!valid.ok) return new Response(valid.error, { status: 400 });
   const d = valid.value;
   const result = await env.DB.prepare(
-    `INSERT OR IGNORE INTO decision (id, prompt, asked_at, context_link, options, blocks)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+    `INSERT OR IGNORE INTO decision (id, prompt, context, asked_at, context_link, options, blocks)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(d.id, d.prompt, new Date().toISOString(), d.context_link, d.options ? JSON.stringify(d.options) : null, d.blocks)
+    .bind(d.id, d.prompt, d.context, new Date().toISOString(), d.context_link, d.options ? JSON.stringify(d.options) : null, d.blocks)
     .run();
   if (result.meta.changes !== 1) return new Response("Conflict", { status: 409 });
   return new Response(JSON.stringify(await getDecision(env.DB, d.id)), { status: 201, headers: JSON_HEADERS });
@@ -230,6 +239,7 @@ export async function handleDecisionNotify(request: Request, env: DecisionEnv, n
   const decision = await getDecision(env.DB, id);
   if (!decision) return new Response("Not found", { status: 404 });
   if (decision.answered_at !== null) return new Response("Already answered", { status: 409 });
+  if (!decision.context) return new Response("Decision has no context; queue it again with one", { status: 422 });
   if (!notifier.deliversNotifications) return new Response("Pushover is not configured", { status: 503 });
 
   const token = createResponseToken();
@@ -239,7 +249,7 @@ export async function handleDecisionNotify(request: Request, env: DecisionEnv, n
     .bind(token, id, expiresAt)
     .run();
   try {
-    const sent = await notifier.sendDecision(decision.prompt, `${env.BASE_URL.replace(/\/$/, "")}/d/${token}`);
+    const sent = await notifier.sendDecision(`${decision.prompt}\n\n${decision.context}`, `${env.BASE_URL.replace(/\/$/, "")}/d/${token}`);
     return new Response(JSON.stringify({ id, notification_id: sent.id, expires_at: expiresAt }), { headers: JSON_HEADERS });
   } catch (error) {
     log("error", "decision_notify_failed", { decision_id: id, error: String(error) });
@@ -327,7 +337,8 @@ function questionBody(decision: Decision, openCount: number): string {
   return `<p class="meta">${escapeHtml(decision.blocks)} · ${openCount} open · asked ${londonTime(decision.asked_at, {})}</p>
   <h1>${escapeHtml(decision.prompt)}</h1>
   <p class="meta">${escapeHtml(decision.id)}</p>
-  ${decision.context_link ? `<a class="context" href="${escapeHtml(decision.context_link)}">Read the context</a>` : ""}
+  ${decision.context ? `<p class="why">${escapeHtml(decision.context)}</p>` : ""}
+  ${decision.context_link ? `<a class="context" href="${escapeHtml(decision.context_link)}">Read more</a>` : ""}
   <form method="post">
     <input type="hidden" name="id" value="${escapeHtml(decision.id)}">
     <div class="main">${main.map(answerButton).join("")}</div>
@@ -378,6 +389,7 @@ const STYLE = `
   main { max-width: 26rem; margin: 0 auto; padding: 1.1rem 1.1rem 1.5rem; }
   .meta { color: var(--muted); font-size: 0.92rem; margin: 0; overflow-wrap: anywhere; }
   h1 { font-size: 1.55rem; font-weight: 800; line-height: 1.25; margin: 0.5rem 0; text-wrap: balance; overflow-wrap: anywhere; }
+  .why { margin: 0.8rem 0 0; white-space: pre-line; overflow-wrap: anywhere; }
   .context { display: inline-flex; align-items: center; min-height: 44px; color: var(--focus); font-weight: 600; }
   button {
     font: inherit;

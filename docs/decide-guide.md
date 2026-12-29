@@ -6,7 +6,7 @@ the exact behaviour of each link are in [decide-page.md](decide-page.md).
 
 ## Answering on your phone
 
-1. Pam sends a Pushover notification that shows the question.
+1. Pam sends a Pushover notification that shows the question and its context.
 2. Tap it. The page opens with no login.
 3. Tap an answer. That's it.
 
@@ -51,6 +51,7 @@ curl -X POST "$BASE_URL/api/decisions" \
   -H "content-type: application/json" \
   -d '{"id": "shed-roof-quote",
        "prompt": "Two quotes are in for the shed roof. Take the lower one, or wait for a third?",
+       "context": "The lower quote is from the firm that did the gutters. The third firm can visit next week.\n\nLower quote: work starts in January.\nWait: nothing is booked until the third quote arrives.",
        "options": ["lower quote", "wait"],
        "context_link": "https://example.com/quotes",
        "blocks": "review"}'
@@ -60,9 +61,10 @@ curl -X POST "$BASE_URL/api/decisions" \
 |---|---|
 | `id` | Up to 200 letters, digits, `.`, `_` or `-`. Never reused |
 | `prompt` | At most two sentences and 280 characters |
+| `context` | Required, up to 700 characters. What the question is about and what each answer leads to, so Russell can answer without looking anything up. It is shown in the notification and on the page |
 | `blocks` | What is waiting: `inbox`, `friction`, `wap` or `review` |
 | `options` | Optional. Two to six different choices, each up to 40 characters with no colon. Leave it out for yes or no |
-| `context_link` | Optional. An `https://`, `http://` or `obsidian://` address |
+| `context_link` | Optional, for further reading. It doesn't replace `context`. An `https://`, `http://` or `obsidian://` address |
 
 201 means it is queued. 409 means the id has been used before. 400 names the
 field that is wrong. Queuing sends nothing to Russell.
@@ -94,7 +96,8 @@ curl -X POST "$BASE_URL/api/decisions/notify" \
 
 Pam makes this call when she judges the time is right. Nothing sends
 notifications on a schedule, and each call sends one. 409 means the decision is
-already answered, so nothing was sent. Calling again sends a fresh link, and
+already answered, so nothing was sent. 422 means it was queued before context
+was required; queue it again under a new id, with context. Calling again sends a fresh link, and
 earlier links work until they expire.
 
 ### 3. Read the answer

@@ -2,11 +2,13 @@ import { env, SELF } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import migration from "../migrations/0007_decision_queue.sql?raw";
 import linkMigration from "../migrations/0008_decision_link.sql?raw";
+import contextMigration from "../migrations/0009_decision_context.sql?raw";
 import { validateEnqueue } from "../src/decisions";
 import worker, { Env } from "../src/index";
 
 const token = "test-export-token";
 const SEED = "inbox-seed-fixture";
+const CONTEXT = "A short note, already covered elsewhere.\n\nFile: it moves.\nLeave: <nothing> changes.";
 const BASE = "https://checkin.test";
 
 const bearer = { authorization: `Bearer ${token}` };
@@ -15,7 +17,7 @@ const basic = { authorization: `Basic ${btoa(`russell:${token}`)}` };
 async function applyMigration(): Promise<void> {
   await env.DB.prepare("DROP TABLE IF EXISTS decision_link").run();
   await env.DB.prepare("DROP TABLE IF EXISTS decision").run();
-  const statements = `${migration}\n${linkMigration}`
+  const statements = `${migration}\n${linkMigration}\n${contextMigration}`
     .split("\n")
     .filter((line) => !line.trim().startsWith("--"))
     .join("\n")
@@ -23,11 +25,10 @@ async function applyMigration(): Promise<void> {
     .map((s) => s.trim())
     .filter(Boolean);
   await env.DB.batch(statements.map((s) => env.DB.prepare(s)));
-  // Mirrors the deploy seed (scripts/seed-decision.sh) with a neutral id.
   await env.DB.prepare(
-    `INSERT INTO decision (id, prompt, asked_at, options, blocks) VALUES (?, ?, ?, ?, 'inbox')`,
+    `INSERT INTO decision (id, prompt, context, asked_at, options, blocks) VALUES (?, ?, ?, ?, ?, 'inbox')`,
   )
-    .bind(SEED, "Inbox note: file it, or leave it in the inbox?", new Date(Date.now() - 60_000).toISOString(), '["file","leave"]')
+    .bind(SEED, "Inbox note: file it, or leave it in the inbox?", CONTEXT, new Date(Date.now() - 60_000).toISOString(), '["file","leave"]')
     .run();
 }
 
@@ -40,11 +41,11 @@ function answer(id: string, value: string, headers: HeadersInit = basic): Promis
   });
 }
 
-function enqueue(body: unknown): Promise<Response> {
+function enqueue(body: object): Promise<Response> {
   return SELF.fetch(`${BASE}/api/decisions`, {
     method: "POST",
     headers: { ...bearer, "content-type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ context: "Why it is asked.", ...body }),
   });
 }
 
@@ -239,7 +240,7 @@ describe("phone links", () => {
 
     expect(pushover).toHaveBeenCalledTimes(1);
     const sent = pushover.mock.calls[0][1]!.body as URLSearchParams;
-    expect(sent.get("message")).toBe("Inbox note: file it, or leave it in the inbox?");
+    expect(sent.get("message")).toBe(`Inbox note: file it, or leave it in the inbox?\n\n${CONTEXT}`);
     const url = new URL(sent.get("url")!);
     expect(url.pathname).toMatch(/^\/d\/[a-f0-9]{64}$/);
     vi.restoreAllMocks();
@@ -258,6 +259,7 @@ describe("phone links", () => {
     const html = await page.text();
     expect(html).toContain("2 open");
     expect(html).toContain('value="pick:leave"');
+    expect(html).toContain(CONTEXT.replace("<nothing>", "&lt;nothing&gt;"));
 
     const saved = await tap(url.pathname, { answer: "pick:leave" });
     expect(saved.status).toBe(200);
@@ -291,6 +293,13 @@ describe("phone links", () => {
     expect((await notify({ id: OTHER })).status).toBe(409);
     expect(pushover).not.toHaveBeenCalled();
     expect((await notify({ id: SEED })).status).toBe(502);
+  });
+
+  it("never sends a decision without context", async () => {
+    const pushover = stubPushover();
+    await env.DB.prepare("UPDATE decision SET context = NULL WHERE id = ?").bind(SEED).run();
+    expect((await notify({ id: SEED })).status).toBe(422);
+    expect(pushover).not.toHaveBeenCalled();
   });
 
   // Every link state x decision state x request, against the table in docs/decide-page.md.
@@ -374,16 +383,26 @@ describe("validateEnqueue", () => {
     [{ id: "..", prompt: "x?", blocks: "inbox" }, "invalid id"],
     [{ id: "a", prompt: "x?", blocks: "inbox", context_link: "javascript:alert(1)" }, "invalid context_link"],
   ])("rejects %j", (input, error) => {
-    expect(validateEnqueue(input)).toEqual({ ok: false, error });
+    expect(validateEnqueue({ context: "Why.", ...input })).toEqual({ ok: false, error });
   });
 
   it("keeps periods inside ordinary ids", () => {
-    expect(validateEnqueue({ id: "a.b", prompt: "x?", blocks: "inbox" })).toMatchObject({ ok: true });
+    expect(validateEnqueue({ id: "a.b", prompt: "x?", context: "Why.", blocks: "inbox" })).toMatchObject({ ok: true });
   });
 
   it("accepts a pick decision with a link", () => {
     expect(
-      validateEnqueue({ id: "a", prompt: "File it? Or leave it.", blocks: "review", options: ["x", "y"], context_link: "obsidian://open?file=a" }),
+      validateEnqueue({ id: "a", prompt: "File it? Or leave it.", context: "Why.", blocks: "review", options: ["x", "y"], context_link: "obsidian://open?file=a" }),
     ).toMatchObject({ ok: true });
+  });
+
+  it("requires context that fits in one Pushover message with the longest prompt", () => {
+    const input = { id: "a", prompt: `${"x".repeat(279)}?`, blocks: "inbox" };
+    for (const context of [undefined, null, "", "  ", "x".repeat(701)]) {
+      expect(validateEnqueue({ ...input, context }), String(context)).toMatchObject({ ok: false });
+    }
+    const longest = "x".repeat(700);
+    expect(validateEnqueue({ ...input, context: longest })).toMatchObject({ ok: true });
+    expect(`${input.prompt}\n\n${longest}`.length).toBeLessThanOrEqual(1024);
   });
 });
