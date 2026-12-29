@@ -12,6 +12,8 @@ const ALWAYS_ANSWERS = ["defer", "skip", "need-context"] as const;
 // "." and ".." are excluded: URL parsing drops them, so /api/decisions/:id could never read them back.
 const ID_PATTERN = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,200}$/;
 const PROMPT_MAX = 280;
+// A sentence can end inside closing quotes or brackets, unless the text runs on in lower case: “Go!” or “Stop!”.
+const SENTENCE_END = /[.!?](?:(?=\s|$)|[\p{Pe}\p{Pf}"']+(?=\s|$)(?!\s+[\p{Ps}\p{Pi}"']*\p{Ll}))/gu;
 // Pushover allows 1024 characters a message; the prompt, a blank line and the context go in one.
 const CONTEXT_MAX = 700;
 
@@ -95,7 +97,7 @@ export function validateEnqueue(
   if (typeof prompt !== "string" || prompt.trim().length === 0 || prompt.length > PROMPT_MAX) {
     return { ok: false, error: "invalid prompt" };
   }
-  if ((prompt.match(/[.!?](\s|$)/g) ?? []).length > 2) {
+  if ((prompt.match(SENTENCE_END) ?? []).length > 2) {
     return { ok: false, error: "prompt must be at most two sentences" };
   }
   if (typeof context !== "string" || context.trim().length === 0 || context.length > CONTEXT_MAX) {

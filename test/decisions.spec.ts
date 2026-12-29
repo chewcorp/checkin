@@ -375,6 +375,9 @@ describe("validateEnqueue", () => {
     [{ prompt: "x?", blocks: "inbox" }, "invalid id"],
     [{ id: "a b", prompt: "x?", blocks: "inbox" }, "invalid id"],
     [{ id: "a", prompt: "One. Two. Three.", blocks: "inbox" }, "prompt must be at most two sentences"],
+    [{ id: "a", prompt: "He said “File it.” She said “Leave it.” Which should we do?", blocks: "inbox" }, "prompt must be at most two sentences"],
+    [{ id: "a", prompt: 'He said "File it." She said "Leave it." Which should we do?', blocks: "inbox" }, "prompt must be at most two sentences"],
+    [{ id: "a", prompt: "File it. (Pam would leave it.) Which one?", blocks: "inbox" }, "prompt must be at most two sentences"],
     [{ id: "a", prompt: "x?", blocks: "vault" }, "invalid blocks"],
     [{ id: "a", prompt: "x?", blocks: "inbox", options: ["only"] }, "invalid options"],
     [{ id: "a", prompt: "x?", blocks: "inbox", options: ["a:b", "c"] }, "invalid options"],
@@ -388,6 +391,11 @@ describe("validateEnqueue", () => {
 
   it("keeps periods inside ordinary ids", () => {
     expect(validateEnqueue({ id: "a.b", prompt: "x?", context: "Why.", blocks: "inbox" })).toMatchObject({ ok: true });
+  });
+
+  it("counts two sentences as two when a quote ends mid-sentence", () => {
+    const prompt = "Did they mean “Go!” or “Stop!” here? Pick one.";
+    expect(validateEnqueue({ id: "a", prompt, context: "Why.", blocks: "inbox" })).toMatchObject({ ok: true });
   });
 
   it("accepts a pick decision with a link", () => {
