@@ -5,7 +5,7 @@ export interface NotificationResult {
 export interface Notifier {
   readonly deliversNotifications: boolean;
   sendCheckin(url: string): Promise<NotificationResult>;
-  sendDecision(question: string, url: string): Promise<NotificationResult>;
+  sendDecision(message: string, url: string): Promise<NotificationResult>;
   sendWeeklySummary(message: string): Promise<NotificationResult>;
   sendAlert(title: string, message: string): Promise<NotificationResult>;
 }
@@ -27,8 +27,8 @@ export class PushoverNotifier implements Notifier {
     });
   }
 
-  async sendDecision(question: string, url: string): Promise<NotificationResult> {
-    return this.post({ message: question, title: "Decision", url, url_title: "Answer" });
+  async sendDecision(message: string, url: string): Promise<NotificationResult> {
+    return this.post({ message, title: "Decision", url, url_title: "Answer" });
   }
 
   async sendWeeklySummary(message: string): Promise<NotificationResult> {
@@ -75,7 +75,7 @@ export class NoopNotifier implements Notifier {
     return { id: "noop" };
   }
 
-  async sendDecision(_question: string, _url: string): Promise<NotificationResult> {
+  async sendDecision(_message: string, _url: string): Promise<NotificationResult> {
     return { id: "noop" };
   }
 
