@@ -97,7 +97,9 @@ curl -X POST "$BASE_URL/api/decisions/notify" \
 Pam makes this call when she judges the time is right. Nothing sends
 notifications on a schedule, and each call sends one. 409 means the decision is
 already answered, so nothing was sent. 422 means it was queued before context
-was required; queue it again under a new id, with context. Calling again sends a fresh link, and
+was required; answer it from a link already sent, or tap Skip on
+`/decide` and then queue it again under a new id, with context. Skipping first
+keeps two copies from being open at once. Calling again sends a fresh link, and
 earlier links work until they expire.
 
 ### 3. Read the answer

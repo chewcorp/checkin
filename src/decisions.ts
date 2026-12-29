@@ -239,7 +239,7 @@ export async function handleDecisionNotify(request: Request, env: DecisionEnv, n
   const decision = await getDecision(env.DB, id);
   if (!decision) return new Response("Not found", { status: 404 });
   if (decision.answered_at !== null) return new Response("Already answered", { status: 409 });
-  if (!decision.context) return new Response("Decision has no context; queue it again with one", { status: 422 });
+  if (!decision.context) return new Response("Decision has no context; see 422 in docs/decide-guide.md", { status: 422 });
   if (!notifier.deliversNotifications) return new Response("Pushover is not configured", { status: 503 });
 
   const token = createResponseToken();

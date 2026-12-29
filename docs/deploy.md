@@ -61,7 +61,7 @@ Store it as GitHub secret `SLI_BEARER_TOKEN`.
 
 ### 5a. Decision queue
 
-Nothing to set. The "Decision readback" workflow, run with no input, reads back the first decision, whose id is in `scripts/decision-seed-id`. The id is a label, not a credential.
+Nothing to set. The "Decision readback" workflow, run with no input, reads back the first decision, whose id is in `scripts/decision-seed-id`. The id is a label, not a credential. A new database doesn't have that decision, so there give the workflow the id of one you have queued.
 
 ### 6. Cloudflare API token
 
