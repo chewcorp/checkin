@@ -10,4 +10,6 @@ if ! git diff --exit-code -- src/feeling-catalog.data.ts >/dev/null || [ -n "$(g
   git diff --stat -- src/feeling-catalog.data.ts >&2
   exit 1
 fi
+# Every test D1 write waits for a disk sync, and slow CI disks time tests out: keep the databases in memory (CCP-1608).
+if [ -d /dev/shm ]; then export TMPDIR=/dev/shm; fi
 npm run ci
