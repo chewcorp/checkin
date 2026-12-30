@@ -5,6 +5,8 @@ export default defineWorkersConfig({
     setupFiles: ["./test/setup.ts"],
     poolOptions: {
       workers: {
+        // One runtime for all files: one per file starves CI's CPUs and tests time out (CCP-1608).
+        singleWorker: true,
         wrangler: { configPath: "./wrangler.toml" },
         miniflare: {
           bindings: {
