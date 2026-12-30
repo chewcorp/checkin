@@ -13,6 +13,7 @@ import {
   parsePromptDateKey,
 } from "./health-strip";
 import { fromLondonWallClock } from "./london-time";
+import { PromptStatus, closedPromptOutcome } from "./store";
 
 declare const positiveCount: unique symbol;
 
@@ -36,11 +37,33 @@ export type SliExtract =
   | ExtractReading
   | { readonly kind: "error"; readonly reason: "manifest_missing" };
 
+export type OpenLapse = {
+  readonly durationMs: number;
+  readonly backFirst: boolean;
+};
+
+export type AbsentRestartReading = {
+  readonly completed: null | PositiveCount;
+  readonly medianMs: number | null;
+  readonly backFirst: null | PositiveCount;
+  readonly open: OpenLapse | null;
+};
+
+export type MeasuredRestartReading = {
+  readonly completed: number;
+  readonly medianMs: number | null;
+  readonly backFirst: number;
+  readonly open: OpenLapse | null;
+};
+
+export type RestartReading = AbsentRestartReading | MeasuredRestartReading;
+
 export type SliBody = {
   readonly coverage: SliCoverage;
   readonly burden: BurdenReading;
   readonly recency: string | null;
   readonly longestGapMs: number;
+  readonly restart: RestartReading;
   readonly extract: SliExtract;
   readonly decisions?: DecisionSilence;
 };
@@ -92,9 +115,8 @@ function windowStartInstant(window: LondonDateWindow): Date {
   return start;
 }
 
-async function answeredAtMsInWindow(
+async function answeredAtMsUpTo(
   db: D1Database,
-  windowStartMs: number,
   nowMs: number,
 ): Promise<number[]> {
   const result = await db
@@ -109,13 +131,116 @@ async function answeredAtMsInWindow(
       continue;
     }
     const ms = Date.parse(row.answered_at);
-    if (!Number.isFinite(ms) || ms < windowStartMs || ms > nowMs) {
+    if (!Number.isFinite(ms) || ms > nowMs) {
       continue;
     }
     times.push(ms);
   }
   times.sort((left, right) => left - right);
   return times;
+}
+
+export type LapsePromptEvent = {
+  readonly kind: "miss" | "back";
+  readonly atMs: number;
+};
+
+async function loadLapsePromptEvents(
+  db: D1Database,
+  nowIso: string,
+  nowMs: number,
+): Promise<LapsePromptEvent[]> {
+  // Keep prefilter aligned with closedPromptOutcome in src/store.ts.
+  const result = await db
+    .prepare(
+      `SELECT status, sent_at, expires_at FROM checkin_prompt
+       WHERE sent_at IS NOT NULL AND (
+         status IN ('expired', 'reentered')
+         OR (status = 'sent' AND expires_at IS NOT NULL AND expires_at < ?)
+       )`,
+    )
+    .bind(nowIso)
+    .all<{ status: PromptStatus; sent_at: string | null; expires_at: string | null }>();
+  const events: LapsePromptEvent[] = [];
+  for (const row of result.results ?? []) {
+    if (!row.sent_at) continue;
+    const outcome = closedPromptOutcome(row.status, row.expires_at, nowIso);
+    if (outcome !== "expired" && outcome !== "reentered") continue;
+    const atMs = Date.parse(row.sent_at);
+    if (!Number.isFinite(atMs) || atMs > nowMs) continue;
+    events.push({ kind: outcome === "expired" ? "miss" : "back", atMs });
+  }
+  return events;
+}
+
+function medianMs(durations: readonly number[]): number | null {
+  if (durations.length === 0) return null;
+  const sorted = [...durations].sort((left, right) => left - right);
+  const mid = Math.floor(sorted.length / 2);
+  return Math.round(
+    sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2,
+  );
+}
+
+type TimelineEvent = { readonly kind: "answer"; readonly atMs: number } | LapsePromptEvent;
+
+const TIMELINE_ORDER: Record<TimelineEvent["kind"], number> = { answer: 0, miss: 1, back: 2 };
+
+export type RestartSummary = {
+  readonly completed: number;
+  readonly medianMs: number | null;
+  readonly backFirst: number;
+  readonly open: OpenLapse | null;
+};
+
+export function summarizeRestarts(
+  windowStartMs: number,
+  nowMs: number,
+  promptEvents: readonly LapsePromptEvent[],
+  answeredAtMs: readonly number[],
+): RestartSummary {
+  const events: TimelineEvent[] = [
+    ...answeredAtMs
+      .filter((atMs) => Number.isFinite(atMs) && atMs <= nowMs)
+      .map((atMs): TimelineEvent => ({ kind: "answer", atMs })),
+    ...promptEvents.filter((event) => Number.isFinite(event.atMs) && event.atMs <= nowMs),
+  ];
+  events.sort((a, b) =>
+    a.atMs !== b.atMs ? a.atMs - b.atMs : TIMELINE_ORDER[a.kind] - TIMELINE_ORDER[b.kind],
+  );
+
+  let lapseStartMs: number | null = null;
+  let lapseBackFirst = false;
+  const completedDurations: number[] = [];
+  let backFirstCount = 0;
+
+  for (const event of events) {
+    if (event.kind === "miss") {
+      if (lapseStartMs === null) {
+        lapseStartMs = event.atMs;
+        lapseBackFirst = false;
+      }
+    } else if (event.kind === "back") {
+      if (lapseStartMs !== null) lapseBackFirst = true;
+    } else if (lapseStartMs !== null) {
+      if (event.atMs >= windowStartMs) {
+        completedDurations.push(event.atMs - lapseStartMs);
+        if (lapseBackFirst) backFirstCount += 1;
+      }
+      lapseStartMs = null;
+      lapseBackFirst = false;
+    }
+  }
+
+  return {
+    completed: completedDurations.length,
+    medianMs: medianMs(completedDurations),
+    backFirst: backFirstCount,
+    open:
+      lapseStartMs === null
+        ? null
+        : { durationMs: Math.max(0, nowMs - lapseStartMs), backFirst: lapseBackFirst },
+  };
 }
 
 function longestGapMs(
@@ -162,11 +287,34 @@ function recentManifestMissing(extract: ExtractFacts): boolean {
   );
 }
 
+function assertNonNegativeInteger(value: number, label: string): void {
+  if (!Number.isInteger(value) || value < 0) {
+    throw new Error(`${label} must be a non-negative integer`);
+  }
+}
+
+function restartForStrip(strip: HealthStrip, summary: RestartSummary): RestartReading {
+  assertNonNegativeInteger(summary.completed, "completed restarts");
+  assertNonNegativeInteger(summary.backFirst, "back-first count");
+  if (summary.medianMs !== null) assertNonNegativeInteger(summary.medianMs, "restart median");
+  if (summary.open !== null) assertNonNegativeInteger(summary.open.durationMs, "open lapse duration");
+  if (strip.answer.kind === "absent") {
+    return {
+      completed: summary.completed === 0 ? null : (summary.completed as PositiveCount),
+      medianMs: summary.medianMs,
+      backFirst: summary.backFirst === 0 ? null : (summary.backFirst as PositiveCount),
+      open: summary.open,
+    };
+  }
+  return summary;
+}
+
 function sliBody(
   strip: HealthStrip,
   failedCount: number,
   latest: string | null,
   longestGap: number,
+  restartSummary: RestartSummary,
 ): SliBody {
   if (!Number.isInteger(failedCount) || failedCount < 0) {
     throw new Error("failed count must be a non-negative integer");
@@ -174,6 +322,7 @@ function sliBody(
   if (!Number.isInteger(longestGap) || longestGap < 0) {
     throw new Error("longest gap must be a non-negative integer");
   }
+  const restart = restartForStrip(strip, restartSummary);
   if (strip.answer.kind === "absent") {
     const coverage: AbsentCoverage = {
       window: strip.window,
@@ -185,6 +334,7 @@ function sliBody(
       burden: strip.burden,
       recency: latest,
       longestGapMs: longestGap,
+      restart,
       extract: strip.extract,
     };
   }
@@ -198,6 +348,7 @@ function sliBody(
     burden: strip.burden,
     recency: latest,
     longestGapMs: longestGap,
+    restart,
     extract: strip.extract,
   };
 }
@@ -214,6 +365,8 @@ export async function handleSli(
   }
 
   const now = new Date();
+  const nowIso = now.toISOString();
+  const nowMs = now.getTime();
   const [facts, recency, decisions] = await Promise.all([
     loadHealthFacts(
       { DB: source.DB, EXTRACT_BUCKET: source.EXTRACT_BUCKET },
@@ -224,16 +377,19 @@ export async function handleSli(
     decisionSilence(source.DB, now),
   ]);
   const strip = assessHealth(facts);
-  const windowStart = windowStartInstant(strip.window);
-  const [failedCount, answeredAtMs] = await Promise.all([
+  const windowStartMs = windowStartInstant(strip.window).getTime();
+  const [failedCount, allAnsweredAtMs, lapsePromptEvents] = await Promise.all([
     countFailedInWindow(source.DB, strip.window),
-    answeredAtMsInWindow(source.DB, windowStart.getTime(), now.getTime()),
+    answeredAtMsUpTo(source.DB, nowMs),
+    loadLapsePromptEvents(source.DB, nowIso, nowMs),
   ]);
+  const answeredInWindow = allAnsweredAtMs.filter((ms) => ms >= windowStartMs);
   const document = sliBody(
     strip,
     failedCount,
     recency,
-    longestGapMs(windowStart.getTime(), now.getTime(), answeredAtMs),
+    longestGapMs(windowStartMs, nowMs, answeredInWindow),
+    summarizeRestarts(windowStartMs, nowMs, lapsePromptEvents, allAnsweredAtMs),
   );
   const body = {
     ...(recentManifestMissing(facts.extract)
