@@ -13,6 +13,11 @@ import {
   trailingLondonWindow,
 } from "../src/health-strip";
 import { fromLondonWallClock, getLondonParts } from "../src/london-time";
+import {
+  type LapsePromptEvent,
+  type RestartReading,
+  summarizeRestarts,
+} from "../src/sli";
 
 function requiredBinding(value: string | undefined, name: string): string {
   if (!value) {
@@ -64,11 +69,12 @@ async function insertResponse(params: {
   note: string | null;
   observedAt: string;
   submittedAt: string;
+  firstSubmittedAt?: string;
 }): Promise<void> {
   await env.DB.prepare(
     `INSERT INTO checkin_response
-     (id, prompt_id, feeling, intensity, note, confidence, vocab_era, observed_at, submitted_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     (id, prompt_id, feeling, intensity, note, confidence, vocab_era, observed_at, submitted_at, first_submitted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       params.id,
@@ -80,6 +86,7 @@ async function insertResponse(params: {
       null,
       params.observedAt,
       params.submittedAt,
+      params.firstSubmittedAt ?? params.submittedAt,
     )
     .run();
 }
@@ -763,5 +770,231 @@ describe("GET /api/sli", () => {
     };
     expect(response.status).toBe(200);
     expect(body.coverage.window.dayCount).toBe(14);
+  });
+
+  const HOUR = 3_600_000;
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const fetchRestart = async () =>
+    (await (await SELF.fetch("https://example.com/api/sli", { headers: sliHeaders() })).json<{ restart: RestartReading }>()).restart;
+
+  it("reports no lapse when prompts are answered, declined, failed, scheduled, or still open", async () => {
+    const now = new Date();
+    const startMs = windowStartMs(now);
+    const { start: day1, end: today } = trailingLondonWindow(now);
+    const day2 = addCivilDays(day1, 1);
+
+    await insertPrompt({ id: `prompt-${day1}-w0`, status: "answered", sentAt: iso(startMs + 9 * HOUR), expiresAt: iso(startMs + 25 * HOUR), token: "nl-0" });
+    await insertResponse({ id: `response-prompt-${day1}-w0`, promptId: `prompt-${day1}-w0`, feeling: "calm", note: null, observedAt: iso(startMs + 9 * HOUR), submittedAt: iso(startMs + 9 * HOUR + 300_000) });
+    await insertPrompt({ id: `prompt-${day1}-w1`, status: "declined", sentAt: iso(startMs + 13 * HOUR), expiresAt: iso(startMs + 29 * HOUR), token: "nl-1" });
+    await insertPrompt({ id: `prompt-${day2}-w0`, status: "failed", sentAt: null, expiresAt: null, token: "nl-2" });
+    await insertPrompt({ id: `prompt-${day2}-w1`, status: "scheduled", sentAt: null, expiresAt: null, token: "nl-3" });
+    await insertPrompt({ id: `prompt-${today}-w0`, status: "sent", sentAt: iso(now.getTime() - 30 * 60_000), expiresAt: iso(now.getTime() + 15 * HOUR), token: "nl-4" });
+
+    expect(await fetchRestart()).toEqual({ completed: 0, medianMs: null, backFirst: 0, open: null });
+  });
+
+  it("measures one completed restart from the first missed prompt in a run (including overdue sent) to the next answer", async () => {
+    const now = new Date();
+    const startMs = windowStartMs(now);
+    const day1 = trailingLondonWindow(now).start;
+    const day2 = addCivilDays(day1, 1);
+    const m1 = startMs + 9 * HOUR;
+    const ansSent = startMs + 33 * HOUR;
+    const ansAt = ansSent + 900_000;
+
+    await insertPrompt({ id: `prompt-${day1}-w0`, status: "expired", sentAt: iso(m1), expiresAt: iso(ansSent), token: "one-0" });
+    await insertPrompt({ id: `prompt-${day1}-w1`, status: "expired", sentAt: iso(startMs + 13 * HOUR), expiresAt: iso(ansSent), token: "one-1" });
+    await insertPrompt({ id: `prompt-${day1}-w2`, status: "sent", sentAt: iso(startMs + 17 * HOUR), expiresAt: iso(ansSent), token: "one-2" });
+    await insertPrompt({ id: `prompt-${day2}-w0`, status: "answered", sentAt: iso(ansSent), expiresAt: iso(now.getTime() + HOUR), token: "one-3" });
+    await insertResponse({ id: `response-prompt-${day2}-w0`, promptId: `prompt-${day2}-w0`, feeling: "calm", note: null, observedAt: iso(ansSent), submittedAt: iso(ansAt) });
+
+    expect(await fetchRestart()).toEqual({ completed: 1, medianMs: ansAt - m1, backFirst: 0, open: null });
+  });
+
+  it("computes the median across several completed restarts (odd and even counts)", async () => {
+    const now = new Date();
+    const startMs = windowStartMs(now);
+    const baseDay = trailingLondonWindow(now).start;
+    const seedRestart = async (dayOffset: number, durationHours: number, tag: string) => {
+      const d = addCivilDays(baseDay, dayOffset);
+      const missMs = startMs + dayOffset * 24 * HOUR + 9 * HOUR;
+      const ansMs = missMs + durationHours * HOUR;
+      await insertPrompt({ id: `prompt-${d}-w0`, status: "expired", sentAt: iso(missMs), expiresAt: iso(missMs + 16 * HOUR), token: `${tag}-m` });
+      await insertPrompt({ id: `prompt-${d}-w1`, status: "answered", sentAt: iso(ansMs - 60_000), expiresAt: iso(ansMs + 15 * HOUR), token: `${tag}-a` });
+      await insertResponse({ id: `response-prompt-${d}-w1`, promptId: `prompt-${d}-w1`, feeling: "calm", note: null, observedAt: iso(ansMs - 60_000), submittedAt: iso(ansMs) });
+    };
+
+    await seedRestart(1, 4, "r1");
+    await seedRestart(4, 10, "r2");
+    expect(await fetchRestart()).toEqual({ completed: 2, medianMs: 7 * HOUR, backFirst: 0, open: null });
+
+    await seedRestart(8, 48, "r3");
+    expect(await fetchRestart()).toEqual({ completed: 3, medianMs: 10 * HOUR, backFirst: 0, open: null });
+  });
+
+  it("reports a lapse still open (including overdue sent) without closing it on decline or open sent", async () => {
+    const before = Date.now();
+    const today = trailingLondonWindow(new Date(before)).end;
+    const yesterday = addCivilDays(today, -1);
+    const missSent = before - 20 * HOUR;
+
+    await insertPrompt({ id: `prompt-${yesterday}-w0`, status: "sent", sentAt: iso(missSent), expiresAt: iso(before - 4 * HOUR), token: "open-0" });
+    await insertPrompt({ id: `prompt-${yesterday}-w1`, status: "declined", sentAt: iso(before - 10 * HOUR), expiresAt: iso(before + 6 * HOUR), token: "open-1" });
+    await insertPrompt({ id: `prompt-${today}-w0`, status: "sent", sentAt: iso(before - HOUR), expiresAt: iso(before + 15 * HOUR), token: "open-2" });
+
+    const restart = await fetchRestart();
+    const after = Date.now();
+    expect(restart).toMatchObject({ completed: 0, medianMs: null, backFirst: 0, open: { backFirst: false } });
+    expect(restart.open?.durationMs).toBeGreaterThanOrEqual(before - missSent);
+    expect(restart.open?.durationMs).toBeLessThanOrEqual(after - missSent);
+  });
+
+  it("keeps the pre-window start time for lapses that began before the window and excludes lapses finished before it", async () => {
+    const now = new Date();
+    const startMs = windowStartMs(now);
+    const startDay = trailingLondonWindow(now).start;
+
+    // Finished before the window: excluded from window count.
+    await insertPrompt({ id: `prompt-${addCivilDays(startDay, -8)}-w0`, status: "expired", sentAt: iso(startMs - 8 * 24 * HOUR), expiresAt: iso(startMs - 7 * 24 * HOUR), token: "pre-old-m" });
+    await insertResponse({ id: "response-pre-old", promptId: null, feeling: "calm", note: null, observedAt: iso(startMs - 6 * 24 * HOUR), submittedAt: iso(startMs - 6 * 24 * HOUR) });
+
+    // Began 3 days before the window, completed 1 day into the window.
+    const spanMiss = startMs - 3 * 24 * HOUR;
+    const spanAns = startMs + 24 * HOUR;
+    await insertPrompt({ id: `prompt-${addCivilDays(startDay, -3)}-w0`, status: "expired", sentAt: iso(spanMiss), expiresAt: iso(startMs - 2 * 24 * HOUR), token: "pre-span-m" });
+    await insertPrompt({ id: `prompt-${addCivilDays(startDay, 1)}-w0`, status: "answered", sentAt: iso(startMs + 23 * HOUR), expiresAt: iso(startMs + 39 * HOUR), token: "pre-span-a" });
+    await insertResponse({ id: `response-prompt-${addCivilDays(startDay, 1)}-w0`, promptId: `prompt-${addCivilDays(startDay, 1)}-w0`, feeling: "calm", note: null, observedAt: iso(spanAns), submittedAt: iso(spanAns) });
+    expect(await fetchRestart()).toEqual({ completed: 1, medianMs: spanAns - spanMiss, backFirst: 0, open: null });
+
+    // Still open from before the window: keeps pre-window start and avoids numeric zero on absent window.
+    await env.DB.prepare("DELETE FROM checkin_response").run();
+    await env.DB.prepare("DELETE FROM checkin_prompt").run();
+    await insertPrompt({ id: `prompt-${addCivilDays(startDay, -3)}-w0`, status: "expired", sentAt: iso(spanMiss), expiresAt: iso(startMs - 2 * 24 * HOUR), token: "pre-open-m" });
+    const before = Date.now();
+    const openRestart = await fetchRestart();
+    const after = Date.now();
+    expect(openRestart).toMatchObject({ completed: null, medianMs: null, backFirst: null, open: { backFirst: false } });
+    expect(openRestart.open?.durationMs).toBeGreaterThanOrEqual(before - spanMiss);
+    expect(openRestart.open?.durationMs).toBeLessThanOrEqual(after - spanMiss);
+  });
+
+  it("handles late answers: out-of-order earlier prompt, edits keeping first_submitted_at, and backdated manual entries", async () => {
+    const now = new Date();
+    const startMs = windowStartMs(now);
+    const day1 = trailingLondonWindow(now).start;
+    const day4 = addCivilDays(day1, 3);
+
+    // w0 sent +9h, answered late at +20h (after w1 missed at +13h), then edited at +23h -> closes at +20h (7h).
+    await insertPrompt({ id: `prompt-${day1}-w0`, status: "answered", sentAt: iso(startMs + 9 * HOUR), expiresAt: iso(startMs + 25 * HOUR), token: "late-0" });
+    await insertPrompt({ id: `prompt-${day1}-w1`, status: "expired", sentAt: iso(startMs + 13 * HOUR), expiresAt: iso(startMs + 29 * HOUR), token: "late-1" });
+    await insertResponse({
+      id: `response-prompt-${day1}-w0`,
+      promptId: `prompt-${day1}-w0`,
+      feeling: "calm",
+      note: null,
+      observedAt: iso(startMs + 9 * HOUR),
+      submittedAt: iso(startMs + 23 * HOUR),
+      firstSubmittedAt: iso(startMs + 20 * HOUR),
+    });
+
+    // Missed at +81h, manual catch-up backdated to +82h but submitted at +100h -> 19h.
+    await insertPrompt({ id: `prompt-${day4}-w0`, status: "expired", sentAt: iso(startMs + 81 * HOUR), expiresAt: iso(startMs + 97 * HOUR), token: "late-2" });
+    await insertResponse({
+      id: "manual-late-catchup",
+      promptId: null,
+      feeling: "calm",
+      note: null,
+      observedAt: iso(startMs + 82 * HOUR),
+      submittedAt: iso(startMs + 100 * HOUR),
+    });
+
+    expect(await fetchRestart()).toEqual({ completed: 2, medianMs: 13 * HOUR, backFirst: 0, open: null });
+  });
+
+  it("does not end a lapse on a back tap, and reports backFirst separately on open and completed restarts", async () => {
+    const now = new Date();
+    const startMs = windowStartMs(now);
+    const day1 = trailingLondonWindow(now).start;
+    const day2 = addCivilDays(day1, 1);
+    const m1 = startMs + 9 * HOUR;
+    const ansSent = startMs + 41 * HOUR;
+    const ansAt = ansSent + 600_000;
+
+    await insertPrompt({ id: `prompt-${day1}-w0`, status: "expired", sentAt: iso(m1), expiresAt: iso(startMs + 33 * HOUR), token: "bk-0" });
+    await insertPrompt({ id: `prompt-${day1}-w1`, status: "expired", sentAt: iso(startMs + 13 * HOUR), expiresAt: iso(startMs + 37 * HOUR), token: "bk-1" });
+    await insertPrompt({ id: `prompt-${day1}-w2`, status: "expired", sentAt: iso(startMs + 17 * HOUR), expiresAt: iso(ansSent), token: "bk-2" });
+    await insertPrompt({ id: `prompt-${day2}-w0`, status: "reentered", sentAt: iso(startMs + 33 * HOUR), expiresAt: iso(startMs + 49 * HOUR), token: "bk-3" });
+    await insertPrompt({ id: `prompt-${day2}-w1`, status: "reentered", sentAt: iso(startMs + 37 * HOUR), expiresAt: iso(startMs + 53 * HOUR), token: "bk-4" });
+
+    const before = Date.now();
+    const openRestart = await fetchRestart();
+    const after = Date.now();
+    expect(openRestart).toMatchObject({ completed: 0, medianMs: null, backFirst: 0, open: { backFirst: true } });
+    expect(openRestart.open?.durationMs).toBeGreaterThanOrEqual(before - m1);
+    expect(openRestart.open?.durationMs).toBeLessThanOrEqual(after - m1);
+
+    await insertPrompt({ id: `prompt-${day2}-w2`, status: "answered", sentAt: iso(ansSent), expiresAt: iso(startMs + 57 * HOUR), token: "bk-5" });
+    await insertResponse({ id: `response-prompt-${day2}-w2`, promptId: `prompt-${day2}-w2`, feeling: "calm", note: null, observedAt: iso(ansSent), submittedAt: iso(ansAt) });
+    expect(await fetchRestart()).toEqual({ completed: 1, medianMs: ansAt - m1, backFirst: 1, open: null });
+  });
+
+  it("satisfies every restart counting invariant over all reachable event sequences up to length 4", () => {
+    const windowStart = 1_000_000;
+    const now = 2_000_000;
+    const step = 10_000;
+    type Action = "preMiss" | "preBack" | "preAnswer" | "miss" | "back" | "answer";
+    const actions: readonly Action[] = ["preMiss", "preBack", "preAnswer", "miss", "back", "answer"];
+
+    const verify = (seq: readonly Action[]) => {
+      const promptEvents: LapsePromptEvent[] = [];
+      const answers: number[] = [];
+      let preTime = windowStart - 10 * step;
+      let inTime = windowStart + step;
+      const ordered: { kind: "miss" | "back" | "answer"; atMs: number }[] = [];
+      for (const action of seq) {
+        const atMs = action.startsWith("pre") ? (preTime += step) : (inTime += step);
+        const kind = action.endsWith("Miss") || action === "miss" ? "miss" : action.endsWith("Back") || action === "back" ? "back" : "answer";
+        if (kind === "answer") answers.push(atMs);
+        else promptEvents.push({ kind, atMs });
+        ordered.push({ kind, atMs });
+      }
+      ordered.sort((a, b) => a.atMs - b.atMs);
+      const got = summarizeRestarts(windowStart, now, promptEvents, answers);
+      const runs: { startMs: number; endMs: number | null; hadBack: boolean }[] = [];
+      let openStart: number | null = null;
+      let hadBack = false;
+      for (const ev of ordered) {
+        if (ev.kind === "miss" && openStart === null) { openStart = ev.atMs; hadBack = false; }
+        else if (ev.kind === "back" && openStart !== null) hadBack = true;
+        else if (ev.kind === "answer" && openStart !== null) {
+          runs.push({ startMs: openStart, endMs: ev.atMs, hadBack });
+          openStart = null;
+          hadBack = false;
+        }
+      }
+      if (openStart !== null) runs.push({ startMs: openStart, endMs: null, hadBack });
+      const done = runs.filter((r) => r.endMs !== null && r.endMs >= windowStart);
+      const open = runs.find((r) => r.endMs === null) ?? null;
+      const durs = done.map((r) => r.endMs! - r.startMs).sort((a, b) => a - b);
+      const mid = Math.floor(durs.length / 2);
+      const expectedMedian = durs.length === 0 ? null : durs.length % 2 === 1 ? durs[mid] : Math.round((durs[mid - 1] + durs[mid]) / 2);
+      expect(got).toEqual({
+        completed: done.length,
+        medianMs: expectedMedian,
+        backFirst: done.filter((r) => r.hadBack).length,
+        open: open === null ? null : { durationMs: now - open.startMs, backFirst: open.hadBack },
+      });
+    };
+
+    const walk = (prefix: Action[], depth: number) => {
+      verify(prefix);
+      if (depth === 0) return;
+      for (const action of actions) {
+        prefix.push(action);
+        walk(prefix, depth - 1);
+        prefix.pop();
+      }
+    };
+    walk([], 4);
   });
 });
